@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   Check,
-  Cloud,
   Download,
   Laptop,
   Loader2,
@@ -107,7 +106,6 @@ import {
 } from "./oma-managed-page";
 import { RemoteRuntimeDialog } from "./remote-runtime-dialog";
 import { ConnectRemoteDialog } from "./connect-remote-dialog";
-import { CloudRuntimeDialog } from "./cloud-runtime-dialog";
 import { ProviderLogo } from "./provider-logo";
 import { RuntimeList, buildWorkloadIndex } from "./runtime-list";
 import { RuntimesIntro } from "./runtimes-intro";
@@ -130,8 +128,6 @@ export interface RuntimesPageProps {
   hasLocalMachine?: boolean;
   /** The bundled daemon is starting but has not registered yet. */
   bootstrapping?: boolean;
-  /** Web SaaS-only Cloud Runtime entrypoint. */
-  cloudRuntimeEnabled?: boolean;
 }
 
 type StatusFilter = "all" | "online" | "offline";
@@ -214,7 +210,6 @@ export function RuntimesPage({
   localMachineName,
   hasLocalMachine,
   bootstrapping,
-  cloudRuntimeEnabled = false,
 }: RuntimesPageProps = {}) {
   const { t } = useT("runtimes");
   const isAuthLoading = useAuthStore((state) => state.isLoading);
@@ -234,7 +229,6 @@ export function RuntimesPage({
   const [claudeDialogOpen, setClaudeDialogOpen] = useState(false);
   const [omaDialogOpen, setOMADialogOpen] = useState(false);
   const [showConnectDialog, setShowConnectDialog] = useState(false);
-  const [showCloudRuntimeDialog, setShowCloudRuntimeDialog] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const restoreScrollRef = useRestoredScrollRef("runtimes");
 
@@ -435,12 +429,10 @@ export function RuntimesPage({
     claude,
     oma,
     comingSoon: comingSoonServices,
-    cloudRuntimeEnabled,
     onAddMachine: () => setShowConnectDialog(true),
     onQoder: openQoder,
     onClaude: openClaude,
     onOMA: openOMA,
-    onCloudRuntime: () => setShowCloudRuntimeDialog(true),
   };
 
   const columns = useMemo<CollectionColumn<RuntimeRow>[]>(
@@ -631,7 +623,6 @@ export function RuntimesPage({
 
       {showIntro ? (
         <RuntimesIntro
-          cloudRuntimeEnabled={cloudRuntimeEnabled}
           action={
             <AddRuntimeMenu
               {...addMenuProps}
@@ -711,9 +702,6 @@ export function RuntimesPage({
       {showConnectDialog && (
         <ConnectRemoteDialog onClose={() => setShowConnectDialog(false)} />
       )}
-      {cloudRuntimeEnabled && showCloudRuntimeDialog && (
-        <CloudRuntimeDialog onClose={() => setShowCloudRuntimeDialog(false)} />
-      )}
     </div>
   );
 }
@@ -725,12 +713,10 @@ function AddRuntimeMenu({
   claude,
   oma,
   comingSoon,
-  cloudRuntimeEnabled,
   onAddMachine,
   onQoder,
   onClaude,
   onOMA,
-  onCloudRuntime,
   trigger,
   align = "end",
 }: {
@@ -740,12 +726,10 @@ function AddRuntimeMenu({
   claude: ClaudeConnection | null;
   oma: OMAConnection | null;
   comingSoon: typeof COMING_SOON_SERVICES;
-  cloudRuntimeEnabled: boolean;
   onAddMachine: () => void;
   onQoder: () => void;
   onClaude: () => void;
   onOMA: () => void;
-  onCloudRuntime: () => void;
   trigger?: ReactElement;
   align?: "start" | "end";
 }) {
@@ -831,14 +815,6 @@ function AddRuntimeMenu({
                 ) : undefined
               }
               onClick={onOMA}
-            />
-          )}
-          {cloudRuntimeEnabled && (
-            <AddMenuItem
-              icon={<Cloud className="size-4 text-muted-foreground" />}
-              title={t(($) => $.cloud_runtime.action)}
-              description={t(($) => $.page.add_menu.cloud_runtime_hint)}
-              onClick={onCloudRuntime}
             />
           )}
           {comingSoon.map((service) => (
