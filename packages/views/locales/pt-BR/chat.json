@@ -41,6 +41,7 @@
     "send_blocked_toast": "Mensagem não enviada — você não tem mais permissão para usar este agente",
     "runtime_required_toast": "Mensagem não enviada — vincule um runtime a este agente primeiro",
     "runtime_access_denied_toast": "O runtime privado deste agente não está acessível. Torne o runtime público ou vincule o agente a um runtime acessível.",
+    "chat_unsupported_toast": "Mensagem não enviada — este agente da nuvem só executa tarefas atribuídas. Atribua uma tarefa a este agente em vez de conversar.",
     "attachment_bind_failed_toast": "Mensagem enviada, mas os arquivos não foram anexados. Tente novamente em instantes.",
     "add_tooltip": "Adicionar",
     "upload_file": "Imagens ou arquivos",
