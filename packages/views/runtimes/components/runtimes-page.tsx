@@ -666,7 +666,7 @@ export function RuntimesPage({
             getRowHref={rowHref}
             rowMenu={(row) =>
               row.kind === "machine" ||
-              (row.kind === "qoder" && row.connection.configured) ? (
+              (row.kind === "cloud" && row.connection.configured) ? (
                 <RuntimeRowMenu row={row} />
               ) : null
             }
@@ -986,23 +986,17 @@ function RuntimeNameCell({
 function RuntimeRowMenu({
   row,
 }: {
-  row: Extract<RuntimeRow, { kind: "machine" | "qoder" }>;
+  row: Extract<RuntimeRow, { kind: "machine" | "cloud" }>;
 }) {
   const { t } = useT("runtimes");
   const { t: tCommon } = useT("common");
   const paths = useWorkspacePaths();
   const intentNavigate = useIntentNavigate();
-  if (row.kind === "qoder") {
+  if (row.kind === "cloud") {
     return (
       <CollectionRowMenu label={t(($) => $.list.row_actions_aria)}>
         <DropdownMenuItem
-          onClick={() =>
-            intentNavigate(
-              paths.runtimeDetail(QODER_RUNTIME_LOCATOR),
-              "foreground-tab",
-              t(($) => $.qoder.cloud_title),
-            )
-          }
+          onClick={() => intentNavigate(row.href, "foreground-tab", row.title)}
         >
           <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
           {tCommon(($) => $.navigation.open_in_new_tab)}

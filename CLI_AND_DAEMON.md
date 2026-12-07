@@ -186,11 +186,11 @@ hint when nothing is registered, and otherwise stays out of the way.
 Each entry runs `multica daemon start --foreground` for that profile — named
 profiles get their own entry, so several daemons on one machine never collide.
 Daemon settings are read from the profile's config (`multica config set ...`)
-at start. Shell environment variables do **not** travel into a login session:
-only `PATH` is snapshotted at registration (and refreshed while Multica owns
-the entry), which is what keeps agent CLIs installed via Homebrew, nvm, or a
-user bin directory discoverable — persist everything else with
-`multica config set` or your user environment. On Linux, `enable` also tells
+at start. On Windows, the daemon inherits the environment of the user signing
+in. Add agent CLI directories to your Windows user `PATH` so the daemon can
+find them at login. On macOS and Linux, registration captures `PATH` from the
+shell and refreshes it when Multica rewrites the entry. Set other environment
+variables in your user environment. On Linux, `enable` also tells
 you (it does not run it for you) how to `loginctl enable-linger $USER` so a
 headless machine starts the unit at boot rather than at first login.
 
@@ -842,7 +842,7 @@ multica issue comment list <issue-id> --recent 10 \
 multica issue comment list <issue-id> --thread <comment-id> --tail 30 \
     --since <RFC3339-timestamp>
 
-# Add a comment
+# Add a comment (at most 65,536 characters; attach longer content with --attachment)
 multica issue comment add <issue-id> --content "Looks good, merging now"
 
 # Reply to a specific comment
@@ -860,6 +860,10 @@ multica issue comment add <issue-id> --content-file note.md --steer <run-id>
 # Inside an agent run, the CLI derives this key automatically from the run,
 # issue, parent, content, steer flags, and attachments.
 multica issue comment add <issue-id> --content-file note.md --idempotency-key <key>
+
+# Pin or unpin a comment (at most 3 per issue; returned as pinned_comments by issue get)
+multica issue comment pin <comment-id>
+multica issue comment unpin <comment-id>
 
 # Delete a comment
 multica issue comment delete <comment-id>

@@ -1992,6 +1992,13 @@ func detectCLIVersion(ctx context.Context, runtimeCmd Command) (string, error) {
 			runtimeCmd.Path = native
 		}
 	}
+	probeEnv, err := runtimeCmd.miseVersionProbeEnv(ctx)
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			err = &versionProbeTimeoutError{limit: detectVersionTimeout, cause: err}
+		}
+		return "", fmt.Errorf("detect version for %s: %w", runtimeCmd, ExplainExecError(err))
+	}
 
 	// outputOwned, not the collector in run_collect_quiet.go, and the difference
 	// is which signal means "the answer is in". A broken CLI (node/bun shim) can
@@ -2032,7 +2039,7 @@ func detectCLIVersion(ctx context.Context, runtimeCmd Command) (string, error) {
 	// fail the same way again, and here it would also spend the remaining
 	// budget on the side effects the provider-specific probe exists to avoid.
 	if len(runtimeCmd.versionArgs) > 0 {
-		version, err := runVersionProbe(ctx, runtimeCmd, runtimeCmd.versionArgs)
+		version, err := runVersionProbe(ctx, runtimeCmd, runtimeCmd.versionArgs, probeEnv)
 		if err == nil {
 			return version, nil
 		}
@@ -2045,7 +2052,7 @@ func detectCLIVersion(ctx context.Context, runtimeCmd Command) (string, error) {
 		}
 	}
 
-	version, err := runVersionProbe(ctx, runtimeCmd, []string{"--version"})
+	version, err := runVersionProbe(ctx, runtimeCmd, []string{"--version"}, probeEnv)
 	if err != nil {
 		// One provider-agnostic boundary for probes: DetectVersion routes every
 		// provider through here, so an ENOEXEC diagnosis added at this point
@@ -2072,7 +2079,7 @@ func versionProbeRejectedArgs(ctx context.Context, err error) bool {
 // runVersionProbe runs one `<cli> <args>` version probe and returns the
 // recognised version line. detectCLIVersion adds the command and the exec
 // diagnosis to any probe error.
-func runVersionProbe(ctx context.Context, runtimeCmd Command, args []string) (string, error) {
+func runVersionProbe(ctx context.Context, runtimeCmd Command, args, env []string) (string, error) {
 	var cmd *exec.Cmd
 	_, zcodeDesktop := zcodeDesktopScript(runtimeCmd.Path)
 	if isNodeScriptPath(runtimeCmd.Path) || zcodeDesktop {
@@ -2082,6 +2089,9 @@ func runVersionProbe(ctx context.Context, runtimeCmd Command, args []string) (st
 		}
 	} else {
 		cmd = runtimeCmd.exec(ctx, args...)
+	}
+	if len(env) > 0 {
+		cmd.Env = append(cmd.Environ(), env...)
 	}
 	hideAgentWindow(cmd)
 	cmd.WaitDelay = probeWaitDelay
