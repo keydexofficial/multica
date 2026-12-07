@@ -199,7 +199,7 @@ describe("RuntimesPage", () => {
   it("leaves right-click alone on rows without a menu", () => {
     renderPage();
     const qoderRow = screen
-      .getByRole("button", { name: "Connect" })
+      .getByText("Qoder Cloud Agents")
       .closest<HTMLElement>('[role="row"]')!;
     // fireEvent returns false when a handler called preventDefault().
     expect(fireEvent.contextMenu(within(qoderRow).getByText("Qoder Cloud Agents"))).toBe(true);
