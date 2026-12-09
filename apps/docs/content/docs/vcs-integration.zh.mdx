@@ -128,9 +128,9 @@ Multica 会用存储的密钥校验每次投递，因此没有匹配密钥的 We
 
 ## 镜像的内容
 
-- **Pull / Merge Request** —— open、closed、merged、draft 状态，以及作者、分支和（在代码托管提供时）diff 统计。
+- **Pull / Merge Request** —— open、closed、merged、draft 状态，以及作者、分支、（在代码托管提供时）diff 统计，以及提供方报告可合并性时的冲突指示。
 - **任务关联** —— 标题或分支中的编号会将 PR 关联到任务，正文中的编号只有紧跟关闭关键字时才会关联；正文中的普通提及不会建立任何关联。任务的所有关联 PR（包括 GitHub 与自托管平台上的）都合并后，任务会改为工作区选定的状态，遵循与 [GitHub](/github-integration) 相同的设置和规则。连接平台后，本页也会显示同一项 **PR 合并后，任务状态改为** 设置。
-- **CI** —— Forgejo/Gitea 的提交状态与 GitLab 的流水线会汇总为 head commit 的通过/失败/进行中检查条。
+- **CI** —— Forgejo/Gitea 的提交状态与 GitLab 的流水线会汇总为 head commit 的通过/失败/进行中检查条，并列出失败的检查名称。
 
 ## 智能体创建 Pull Request
 

@@ -128,9 +128,9 @@ The secret is shared by the whole deployment, and deliveries are matched by repo
 
 ## What gets mirrored
 
-- **Pull / merge requests**: open, closed, merged, and draft state, author, branch, and (where the provider supplies them) diff stats.
+- **Pull / merge requests**: open, closed, merged, and draft state, author, branch, (where the provider supplies them) diff stats, and a conflict indicator where the provider reports mergeability.
 - **Issue links**: an identifier in the title or branch links the PR to the issue, as does an identifier after a closing keyword in the body; a bare mention in the body links nothing. Once every PR linked to the issue is merged, across GitHub and self-hosted providers, the issue moves to the status the workspace chose, under the same setting and rules as [GitHub](/github-integration#when-merged-prs-move-an-issue). This page shows the same **After PRs merge, move the issue to** setting once a provider is connected.
-- **CI**: Forgejo/Gitea commit statuses and GitLab pipelines aggregate into a passed/failed/pending checks bar for the head commit.
+- **CI**: Forgejo/Gitea commit statuses and GitLab pipelines aggregate into a passed/failed/pending checks bar for the head commit, naming the checks that failed.
 
 ## Agents opening pull requests
 

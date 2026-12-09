@@ -48,7 +48,7 @@ func (q *Queries) DeleteVCSConnection(ctx context.Context, arg DeleteVCSConnecti
 }
 
 const findVCSPullRequestByURL = `-- name: FindVCSPullRequestByURL :one
-SELECT id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at FROM vcs_pull_request
+SELECT id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at, mergeable FROM vcs_pull_request
 WHERE workspace_id = $1
   AND lower(rtrim(html_url, '/')) = lower($2::text)
 ORDER BY pr_updated_at DESC
@@ -87,6 +87,7 @@ func (q *Queries) FindVCSPullRequestByURL(ctx context.Context, arg FindVCSPullRe
 		&i.ChangedFiles,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Mergeable,
 	)
 	return i, err
 }
@@ -115,7 +116,7 @@ func (q *Queries) GetVCSConnectionByID(ctx context.Context, id pgtype.UUID) (Vcs
 }
 
 const getVCSPullRequestByKey = `-- name: GetVCSPullRequestByKey :one
-SELECT id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at FROM vcs_pull_request
+SELECT id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at, mergeable FROM vcs_pull_request
 WHERE connection_id = $1 AND repo_owner = $2 AND repo_name = $3 AND pr_number = $4
 `
 
@@ -160,12 +161,13 @@ func (q *Queries) GetVCSPullRequestByKey(ctx context.Context, arg GetVCSPullRequ
 		&i.ChangedFiles,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Mergeable,
 	)
 	return i, err
 }
 
 const getVCSPullRequestInWorkspace = `-- name: GetVCSPullRequestInWorkspace :one
-SELECT id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at FROM vcs_pull_request
+SELECT id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at, mergeable FROM vcs_pull_request
 WHERE id = $1 AND workspace_id = $2
 `
 
@@ -201,6 +203,7 @@ func (q *Queries) GetVCSPullRequestInWorkspace(ctx context.Context, arg GetVCSPu
 		&i.ChangedFiles,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Mergeable,
 	)
 	return i, err
 }
@@ -449,7 +452,8 @@ WITH checks AS (
         COUNT(*)::bigint AS total,
         SUM(CASE WHEN cs.state = 'failed'  THEN 1 ELSE 0 END)::bigint AS failed,
         SUM(CASE WHEN cs.state = 'passed'  THEN 1 ELSE 0 END)::bigint AS passed,
-        SUM(CASE WHEN cs.state = 'pending' THEN 1 ELSE 0 END)::bigint AS pending
+        SUM(CASE WHEN cs.state = 'pending' THEN 1 ELSE 0 END)::bigint AS pending,
+        (array_agg(cs.context ORDER BY cs.context) FILTER (WHERE cs.state = 'failed'))::text[] AS failed_check_names
     FROM vcs_pull_request pr
     JOIN issue_vcs_pull_request ipr ON ipr.pull_request_id = pr.id
     JOIN vcs_commit_status cs
@@ -460,12 +464,13 @@ WITH checks AS (
     GROUP BY pr.id
 )
 SELECT
-    pr.id, pr.workspace_id, pr.connection_id, pr.provider, pr.repo_owner, pr.repo_name, pr.pr_number, pr.title, pr.state, pr.html_url, pr.branch, pr.head_sha, pr.author_login, pr.author_avatar_url, pr.merged_at, pr.closed_at, pr.pr_created_at, pr.pr_updated_at, pr.additions, pr.deletions, pr.changed_files, pr.created_at, pr.updated_at,
+    pr.id, pr.workspace_id, pr.connection_id, pr.provider, pr.repo_owner, pr.repo_name, pr.pr_number, pr.title, pr.state, pr.html_url, pr.branch, pr.head_sha, pr.author_login, pr.author_avatar_url, pr.merged_at, pr.closed_at, pr.pr_created_at, pr.pr_updated_at, pr.additions, pr.deletions, pr.changed_files, pr.created_at, pr.updated_at, pr.mergeable,
     COALESCE(ipr.linked_by_type, 'system')::text AS linked_by_type,
     COALESCE(c.total, 0)::bigint   AS checks_total,
     COALESCE(c.passed, 0)::bigint  AS checks_passed,
     COALESCE(c.failed, 0)::bigint  AS checks_failed,
-    COALESCE(c.pending, 0)::bigint AS checks_pending
+    COALESCE(c.pending, 0)::bigint AS checks_pending,
+    COALESCE(c.failed_check_names, '{}'::text[]) AS failed_check_names
 FROM vcs_pull_request pr
 JOIN issue_vcs_pull_request ipr ON ipr.pull_request_id = pr.id
 LEFT JOIN checks c ON c.pr_id = pr.id
@@ -474,34 +479,36 @@ ORDER BY pr.pr_created_at DESC
 `
 
 type ListVCSPullRequestsByIssueRow struct {
-	ID              pgtype.UUID        `json:"id"`
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	ConnectionID    pgtype.UUID        `json:"connection_id"`
-	Provider        string             `json:"provider"`
-	RepoOwner       string             `json:"repo_owner"`
-	RepoName        string             `json:"repo_name"`
-	PrNumber        int32              `json:"pr_number"`
-	Title           string             `json:"title"`
-	State           string             `json:"state"`
-	HtmlUrl         string             `json:"html_url"`
-	Branch          pgtype.Text        `json:"branch"`
-	HeadSha         string             `json:"head_sha"`
-	AuthorLogin     pgtype.Text        `json:"author_login"`
-	AuthorAvatarUrl pgtype.Text        `json:"author_avatar_url"`
-	MergedAt        pgtype.Timestamptz `json:"merged_at"`
-	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
-	PrCreatedAt     pgtype.Timestamptz `json:"pr_created_at"`
-	PrUpdatedAt     pgtype.Timestamptz `json:"pr_updated_at"`
-	Additions       int32              `json:"additions"`
-	Deletions       int32              `json:"deletions"`
-	ChangedFiles    int32              `json:"changed_files"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	LinkedByType    string             `json:"linked_by_type"`
-	ChecksTotal     int64              `json:"checks_total"`
-	ChecksPassed    int64              `json:"checks_passed"`
-	ChecksFailed    int64              `json:"checks_failed"`
-	ChecksPending   int64              `json:"checks_pending"`
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ConnectionID     pgtype.UUID        `json:"connection_id"`
+	Provider         string             `json:"provider"`
+	RepoOwner        string             `json:"repo_owner"`
+	RepoName         string             `json:"repo_name"`
+	PrNumber         int32              `json:"pr_number"`
+	Title            string             `json:"title"`
+	State            string             `json:"state"`
+	HtmlUrl          string             `json:"html_url"`
+	Branch           pgtype.Text        `json:"branch"`
+	HeadSha          string             `json:"head_sha"`
+	AuthorLogin      pgtype.Text        `json:"author_login"`
+	AuthorAvatarUrl  pgtype.Text        `json:"author_avatar_url"`
+	MergedAt         pgtype.Timestamptz `json:"merged_at"`
+	ClosedAt         pgtype.Timestamptz `json:"closed_at"`
+	PrCreatedAt      pgtype.Timestamptz `json:"pr_created_at"`
+	PrUpdatedAt      pgtype.Timestamptz `json:"pr_updated_at"`
+	Additions        int32              `json:"additions"`
+	Deletions        int32              `json:"deletions"`
+	ChangedFiles     int32              `json:"changed_files"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	Mergeable        pgtype.Text        `json:"mergeable"`
+	LinkedByType     string             `json:"linked_by_type"`
+	ChecksTotal      int64              `json:"checks_total"`
+	ChecksPassed     int64              `json:"checks_passed"`
+	ChecksFailed     int64              `json:"checks_failed"`
+	ChecksPending    int64              `json:"checks_pending"`
+	FailedCheckNames []string           `json:"failed_check_names"`
 }
 
 // Aggregates each PR's commit statuses for its CURRENT head sha into
@@ -542,11 +549,13 @@ func (q *Queries) ListVCSPullRequestsByIssue(ctx context.Context, issueID pgtype
 			&i.ChangedFiles,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Mergeable,
 			&i.LinkedByType,
 			&i.ChecksTotal,
 			&i.ChecksPassed,
 			&i.ChecksFailed,
 			&i.ChecksPending,
+			&i.FailedCheckNames,
 		); err != nil {
 			return nil, err
 		}
@@ -713,12 +722,12 @@ INSERT INTO vcs_pull_request (
     workspace_id, connection_id, provider, repo_owner, repo_name, pr_number,
     title, state, html_url, branch, author_login, author_avatar_url,
     merged_at, closed_at, pr_created_at, pr_updated_at,
-    additions, deletions, changed_files, head_sha
+    additions, deletions, changed_files, head_sha, mergeable
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, $16, $17, $18,
     $19, $20, $10, $11,
-    $12, $13, $14, $15
+    $12, $13, $14, $15, $21
 )
 ON CONFLICT (connection_id, repo_owner, repo_name, pr_number) DO UPDATE SET
     workspace_id      = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.workspace_id      ELSE vcs_pull_request.workspace_id      END,
@@ -754,8 +763,16 @@ ON CONFLICT (connection_id, repo_owner, repo_name, pr_number) DO UPDATE SET
         ELSE EXCLUDED.changed_files
     END,
     head_sha          = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.head_sha          ELSE vcs_pull_request.head_sha          END,
+    -- mergeable keeps the stored verdict when the event is stale or carries
+    -- none: providers omit it on metadata actions and compute it at event
+    -- time, so an absent value is "not re-decided", never "no conflict".
+    mergeable         = CASE
+        WHEN EXCLUDED.pr_updated_at < vcs_pull_request.pr_updated_at THEN vcs_pull_request.mergeable
+        WHEN EXCLUDED.mergeable IS NULL THEN vcs_pull_request.mergeable
+        ELSE EXCLUDED.mergeable
+    END,
     updated_at        = now()
-RETURNING id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at
+RETURNING id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at, mergeable
 `
 
 type UpsertVCSPullRequestParams struct {
@@ -779,6 +796,7 @@ type UpsertVCSPullRequestParams struct {
 	AuthorAvatarUrl pgtype.Text        `json:"author_avatar_url"`
 	MergedAt        pgtype.Timestamptz `json:"merged_at"`
 	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
+	Mergeable       pgtype.Text        `json:"mergeable"`
 }
 
 // =====================
@@ -818,6 +836,7 @@ func (q *Queries) UpsertVCSPullRequest(ctx context.Context, arg UpsertVCSPullReq
 		arg.AuthorAvatarUrl,
 		arg.MergedAt,
 		arg.ClosedAt,
+		arg.Mergeable,
 	)
 	var i VcsPullRequest
 	err := row.Scan(
@@ -844,6 +863,7 @@ func (q *Queries) UpsertVCSPullRequest(ctx context.Context, arg UpsertVCSPullReq
 		&i.ChangedFiles,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Mergeable,
 	)
 	return i, err
 }

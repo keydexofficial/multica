@@ -93,12 +93,12 @@ INSERT INTO vcs_pull_request (
     workspace_id, connection_id, provider, repo_owner, repo_name, pr_number,
     title, state, html_url, branch, author_login, author_avatar_url,
     merged_at, closed_at, pr_created_at, pr_updated_at,
-    additions, deletions, changed_files, head_sha
+    additions, deletions, changed_files, head_sha, mergeable
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, sqlc.narg('branch'), sqlc.narg('author_login'), sqlc.narg('author_avatar_url'),
     sqlc.narg('merged_at'), sqlc.narg('closed_at'), $10, $11,
-    $12, $13, $14, $15
+    $12, $13, $14, $15, sqlc.narg('mergeable')
 )
 ON CONFLICT (connection_id, repo_owner, repo_name, pr_number) DO UPDATE SET
     workspace_id      = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.workspace_id      ELSE vcs_pull_request.workspace_id      END,
@@ -134,6 +134,14 @@ ON CONFLICT (connection_id, repo_owner, repo_name, pr_number) DO UPDATE SET
         ELSE EXCLUDED.changed_files
     END,
     head_sha          = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.head_sha          ELSE vcs_pull_request.head_sha          END,
+    -- mergeable keeps the stored verdict when the event is stale or carries
+    -- none: providers omit it on metadata actions and compute it at event
+    -- time, so an absent value is "not re-decided", never "no conflict".
+    mergeable         = CASE
+        WHEN EXCLUDED.pr_updated_at < vcs_pull_request.pr_updated_at THEN vcs_pull_request.mergeable
+        WHEN EXCLUDED.mergeable IS NULL THEN vcs_pull_request.mergeable
+        ELSE EXCLUDED.mergeable
+    END,
     updated_at        = now()
 RETURNING *;
 
@@ -149,7 +157,8 @@ WITH checks AS (
         COUNT(*)::bigint AS total,
         SUM(CASE WHEN cs.state = 'failed'  THEN 1 ELSE 0 END)::bigint AS failed,
         SUM(CASE WHEN cs.state = 'passed'  THEN 1 ELSE 0 END)::bigint AS passed,
-        SUM(CASE WHEN cs.state = 'pending' THEN 1 ELSE 0 END)::bigint AS pending
+        SUM(CASE WHEN cs.state = 'pending' THEN 1 ELSE 0 END)::bigint AS pending,
+        (array_agg(cs.context ORDER BY cs.context) FILTER (WHERE cs.state = 'failed'))::text[] AS failed_check_names
     FROM vcs_pull_request pr
     JOIN issue_vcs_pull_request ipr ON ipr.pull_request_id = pr.id
     JOIN vcs_commit_status cs
@@ -165,7 +174,8 @@ SELECT
     COALESCE(c.total, 0)::bigint   AS checks_total,
     COALESCE(c.passed, 0)::bigint  AS checks_passed,
     COALESCE(c.failed, 0)::bigint  AS checks_failed,
-    COALESCE(c.pending, 0)::bigint AS checks_pending
+    COALESCE(c.pending, 0)::bigint AS checks_pending,
+    COALESCE(c.failed_check_names, '{}'::text[]) AS failed_check_names
 FROM vcs_pull_request pr
 JOIN issue_vcs_pull_request ipr ON ipr.pull_request_id = pr.id
 LEFT JOIN checks c ON c.pr_id = pr.id

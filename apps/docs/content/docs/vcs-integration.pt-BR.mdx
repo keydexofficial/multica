@@ -126,9 +126,9 @@ O segredo é compartilhado por toda a implantação e as entregas são correspon
 
 ## O que é espelhado
 
-- **Pull / merge requests**: estado aberto, fechado, mesclado e rascunho, autor, branch e (quando o provedor fornece) estatísticas de diff.
+- **Pull / merge requests**: estado aberto, fechado, mesclado e rascunho, autor, branch, (quando o provedor fornece) estatísticas de diff e um indicador de conflito quando o provedor informa a capacidade de mesclagem.
 - **Vínculos de tarefa**: um identificador no título ou na branch vincula o PR à tarefa, assim como um identificador após uma palavra-chave de fechamento no corpo; uma menção simples no corpo não vincula nada. Quando todos os PRs vinculados à tarefa são mesclados, somando GitHub e provedores auto-hospedados, a tarefa muda para o status escolhido pelo espaço de trabalho, sob a mesma configuração e regras do [GitHub](/github-integration#when-merged-prs-move-an-issue). Esta página exibe a mesma opção **Após mesclar PRs, mover a tarefa para** assim que um provedor é conectado.
-- **CI**: status de commit do Forgejo/Gitea e pipelines do GitLab são agregados em uma barra de verificações aprovadas/com falha/pendentes para o commit mais recente.
+- **CI**: status de commit do Forgejo/Gitea e pipelines do GitLab são agregados em uma barra de verificações aprovadas/com falha/pendentes para o commit mais recente, nomeando as verificações que falharam.
 
 ## Agentes abrindo pull requests
 

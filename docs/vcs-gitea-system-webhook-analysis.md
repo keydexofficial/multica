@@ -232,3 +232,20 @@ Gitea 只配一条 system webhook 指向自建 relay；relay 按仓库匹配后�
 | `server/internal/integrations/vcs/gitlab.go:50-56` | `X-Gitlab-Token` 逐字比对 |
 | `server/internal/integrations/vcs/gitlab.go:248-251` | `RepositoryReadable` |
 | `apps/docs/content/docs/vcs-integration.mdx:76-104` | 官方 webhook 注册与 System Hook 说明（各语言版本同步） |
+
+## 10. 与 GitHub 集成的体验对比（2026-12-09）
+
+fan-out 落地后，issue 跟踪的主链路两边体验一致：identifier 自动关联、closing keyword、合并后流转、diff 统计、手动粘贴 PR URL 关联、CI checks 计数、乱序事件幂等，全部共用同一套代码。
+
+本轮补齐的两个展示差异：
+
+- **冲突指示**：migration 788 为 `vcs_pull_request` 增加 `mergeable` 列（`mergeable` / `conflicting` / NULL 未决），Gitea 取 `pull_request.mergeable`（三态，null 表示未决），GitLab 取 `object_attributes.merge_status`（`can_be_merged` / `cannot_be_merged` / `unchecked`）。事件缺失该字段时 upsert 保留旧值（`vcs.sql` 的 CASE 守卫），响应映射到共享 API 的 `mergeable` 字段，卡片由 `deriveMergeStatus` 渲染 "Has merge conflicts"。
+- **失败检查名称**：`ListVCSPullRequestsByIssue` 以 `array_agg FILTER (WHERE state='failed')` 聚合失败 context，填入 `failed_check_names`；卡片失败时列出具体检查名（`deriveChecksStatus` 的 `failed > 0` 路径已支持）。
+
+仍然存在的差异：
+
+1. GitHub 有 `merge_state_status`（clean/blocked/behind 等，来自 GraphQL 快照）；VCS 只有冲突与否。"Ready to merge" 仅从 `clean` 断言，VCS 卡片不会误显示 ready。
+2. GitHub 侧 CI 事件只是触发器、会重拉权威快照；VCS 纯事件驱动，漏投递期间短暂不同步（幂等 upsert + 503 促重试兜底），无主动校正通道。
+3. GitHub 有 repo picker（"pick from GitHub"）；VCS 仓库需手动登记 URL。
+4. 接入方式：GitHub App 一键安装授权 vs token + system webhook 手工配置。
+5. checks bar 依赖 CI 系统向 provider 写 commit status（Gitea Actions 原生支持）。

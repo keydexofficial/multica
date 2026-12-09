@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -444,6 +445,119 @@ func TestVCSWebhook_StaleEventDoesNotRewriteLink(t *testing.T) {
 	rows, _ := testHandler.Queries.ListVCSPullRequestsByIssue(ctx, parseUUID(issue.ID))
 	if len(rows) != 1 || rows[0].State != "merged" {
 		t.Errorf("PR row regressed: %+v", rows)
+	}
+}
+
+// A Gitea PR's conflict verdict must persist, and an event without one must
+// keep the stored verdict instead of clobbering it with "unknown".
+func TestVCSWebhookMergeableVerdictPreserved(t *testing.T) {
+	ctx := context.Background()
+	box := withVCSBox(t)
+	connID := seedVCSConnection(t, ctx, box, "gitea", "https://gitea-merge.test")
+	issue := newVCSIssue(t, "Mergeable verdict")
+	t.Cleanup(func() { cleanupVCS(ctx, issue.ID) })
+
+	fire := func(mergeable any, updatedAt string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{
+			"action": "opened",
+			"pull_request": map[string]any{
+				"number": 21, "title": "Fix " + issue.Identifier, "state": "open", "merged": false,
+				"html_url":   "https://gitea-merge.test/acme/widget/pulls/21",
+				"created_at": "2026-12-01T00:00:00Z", "updated_at": updatedAt,
+				"head": map[string]any{"ref": "fix/merge", "sha": "mrg1"},
+				"user": map[string]any{"username": "octo"}, "mergeable": mergeable,
+			},
+			"repository": map[string]any{"name": "widget", "owner": map[string]any{"username": "acme"}},
+		})
+		w := httptest.NewRecorder()
+		testHandler.HandleVCSWebhook(w, vcsWebhookReq(connID, map[string]string{
+			"X-Gitea-Event": "pull_request", "X-Gitea-Signature": giteaSig(raw),
+		}, raw))
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("webhook: expected 202, got %d (%s)", w.Code, w.Body.String())
+		}
+	}
+
+	fire(true, "2026-12-01T00:01:00Z")
+	fire(false, "2026-12-01T00:02:00Z")
+	// A metadata event with no verdict keeps "conflicting".
+	fire(nil, "2026-12-01T00:03:00Z")
+
+	pr, err := testHandler.Queries.GetVCSPullRequestByKey(ctx, db.GetVCSPullRequestByKeyParams{
+		ConnectionID: parseUUID(connID), RepoOwner: "acme", RepoName: "widget", PrNumber: 21,
+	})
+	if err != nil {
+		t.Fatalf("GetVCSPullRequestByKey: %v", err)
+	}
+	if !pr.Mergeable.Valid || pr.Mergeable.String != "conflicting" {
+		t.Fatalf("stored mergeable = %+v, want conflicting", pr.Mergeable)
+	}
+	resp := vcsPullRequestToResponse(pr)
+	if resp.Mergeable == nil || *resp.Mergeable != "conflicting" {
+		t.Fatalf("response mergeable = %v, want conflicting", resp.Mergeable)
+	}
+}
+
+// The issue PR list carries the failing commit-status context names so the
+// card can point at them, plus the stored mergeability verdict.
+func TestVCSWebhookFailedCheckNames(t *testing.T) {
+	ctx := context.Background()
+	box := withVCSBox(t)
+	connID := seedVCSConnection(t, ctx, box, "gitea", "https://gitea-checks.test")
+	issue := newVCSIssue(t, "Failed check names")
+	t.Cleanup(func() { cleanupVCS(ctx, issue.ID) })
+
+	raw, _ := json.Marshal(map[string]any{
+		"action": "opened",
+		"pull_request": map[string]any{
+			"number": 22, "title": "Fix " + issue.Identifier, "state": "open", "merged": false,
+			"html_url":   "https://gitea-checks.test/acme/widget/pulls/22",
+			"created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z",
+			"head": map[string]any{"ref": "fix/checks", "sha": "chk1"},
+			"user": map[string]any{"username": "octo"}, "mergeable": true,
+		},
+		"repository": map[string]any{"name": "widget", "owner": map[string]any{"username": "acme"}},
+	})
+	w := httptest.NewRecorder()
+	testHandler.HandleVCSWebhook(w, vcsWebhookReq(connID, map[string]string{
+		"X-Gitea-Event": "pull_request", "X-Gitea-Signature": giteaSig(raw),
+	}, raw))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("webhook: expected 202, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	statusAt := pgtype.Timestamptz{Time: time.Date(2026, 12, 1, 0, 1, 0, 0, time.UTC), Valid: true}
+	for _, s := range []struct{ context, state string }{
+		{"ci/build", "failed"},
+		{"ci/lint", "passed"},
+		{"ci/e2e", "failed"},
+	} {
+		if err := testHandler.Queries.UpsertVCSCommitStatus(ctx, db.UpsertVCSCommitStatusParams{
+			ConnectionID: parseUUID(connID), Sha: "chk1", Context: s.context, State: s.state,
+			UpdatedAt: statusAt,
+		}); err != nil {
+			t.Fatalf("UpsertVCSCommitStatus(%s): %v", s.context, err)
+		}
+	}
+
+	rows, err := testHandler.Queries.ListVCSPullRequestsByIssue(ctx, parseUUID(issue.ID))
+	if err != nil {
+		t.Fatalf("ListVCSPullRequestsByIssue: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	want := []string{"ci/build", "ci/e2e"}
+	if !reflect.DeepEqual(rows[0].FailedCheckNames, want) {
+		t.Fatalf("failed check names = %v, want %v", rows[0].FailedCheckNames, want)
+	}
+	resp := vcsPullRequestRowToResponse(rows[0])
+	if !reflect.DeepEqual(resp.FailedCheckNames, want) {
+		t.Fatalf("response failed check names = %v, want %v", resp.FailedCheckNames, want)
+	}
+	if resp.Mergeable == nil || *resp.Mergeable != "mergeable" {
+		t.Fatalf("response mergeable = %v, want mergeable", resp.Mergeable)
 	}
 }
 

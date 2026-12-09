@@ -82,7 +82,10 @@ type fjPullRequestPayload struct {
 		ClosedAt     string `json:"closed_at"`
 		CreatedAt    string `json:"created_at"`
 		UpdatedAt    string `json:"updated_at"`
-		User         struct {
+		// Mergeable can be null when the instance has not computed the verdict
+		// yet; null means "not re-decided", not "no conflict".
+		Mergeable *bool `json:"mergeable"`
+		User      struct {
 			Login     string `json:"login"`
 			UserName  string `json:"username"`
 			AvatarURL string `json:"avatar_url"`
@@ -129,11 +132,26 @@ func (p forgejoProvider) ParsePullRequest(body []byte) (PullRequestEvent, error)
 		Additions:       d.PullRequest.Additions,
 		Deletions:       d.PullRequest.Deletions,
 		ChangedFiles:    d.PullRequest.ChangedFiles,
+		Mergeable:       forgejoMergeable(d.PullRequest.Mergeable),
 		MergedAt:        d.PullRequest.MergedAt,
 		ClosedAt:        d.PullRequest.ClosedAt,
 		CreatedAt:       d.PullRequest.CreatedAt,
 		UpdatedAt:       d.PullRequest.UpdatedAt,
 	}, nil
+}
+
+// forgejoMergeable maps Gitea/Forgejo's tri-state onto the shared verdict
+// vocabulary. An absent verdict stays empty so the upsert preserves whatever
+// the last decided event stored.
+func forgejoMergeable(v *bool) string {
+	switch {
+	case v == nil:
+		return ""
+	case *v:
+		return "mergeable"
+	default:
+		return "conflicting"
+	}
 }
 
 type fjStatusPayload struct {

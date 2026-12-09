@@ -126,9 +126,9 @@ workspace が **設定 → コード → リポジトリ** にそのリポジト
 
 ## ミラーされる内容
 
-- **Pull / Merge Request** — open、closed、merged、draft の状態、作成者、ブランチ、および Git ホスティングが提供する場合は diff 統計。
+- **Pull / Merge Request** — open、closed、merged、draft の状態、作成者、ブランチ、(Git ホスティングが提供する場合は) diff 統計、および Git ホスティングがマージ可否を報告する場合の競合表示。
 - **タスクの紐づけ** — タイトルまたはブランチの番号、および本文で終了キーワードの直後に置いた番号で PR をタスクへ紐づけます。本文中の通常の参照では紐づきません。タスクに紐づく PR（GitHub とセルフホストの両方）がすべてマージされると、[GitHub](/github-integration) と同じ設定とルールに従って、ワークスペースが選んだステータスへタスクを移動します。プロバイダーを接続すると、このページにも同じ **PR マージ後のタスクのステータス** 設定が表示されます。
-- **CI** — Forgejo/Gitea の commit status と GitLab pipeline を、head commit の成功/失敗/進行中チェックバーへ集約します。
+- **CI** — Forgejo/Gitea の commit status と GitLab pipeline を、head commit の成功/失敗/進行中チェックバーへ集約し、失敗したチェック名を表示します。
 
 ## エージェントによる Pull Request の作成
 

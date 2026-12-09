@@ -126,9 +126,9 @@ workspace가 **설정 → 코드 → 저장소**에 해당 저장소를 등록�
 
 ## 미러링되는 내용
 
-- **Pull / Merge Request** — open, closed, merged, draft 상태와 작성자, 브랜치, 그리고 코드 호스팅이 제공하는 경우 diff 통계.
+- **Pull / Merge Request** — open, closed, merged, draft 상태와 작성자, 브랜치, (코드 호스팅이 제공하는 경우) diff 통계, 그리고 코드 호스팅이 병합 가능성을 보고할 때 충돌 표시.
 - **태스크 연결** — 제목이나 브랜치의 번호, 그리고 본문에서 종료 키워드 바로 뒤에 쓴 번호가 PR을 태스크에 연결합니다. 본문의 단순 언급은 연결하지 않습니다. 태스크에 연결된 PR(GitHub와 자체 호스팅 모두)이 모두 merge되면 [GitHub](/github-integration)와 같은 설정과 규칙에 따라 워크스페이스가 정한 상태로 태스크를 옮깁니다. 제공자를 연결하면 이 페이지에도 같은 **PR 병합 후 태스크 상태** 설정이 표시됩니다.
-- **CI** — Forgejo/Gitea commit status와 GitLab pipeline을 head commit의 통과/실패/진행 중 check bar로 집계합니다.
+- **CI** — Forgejo/Gitea commit status와 GitLab pipeline을 head commit의 통과/실패/진행 중 check bar로 집계하며, 실패한 check 이름을 표시합니다.
 
 ## 에이전트의 Pull Request 생성
 

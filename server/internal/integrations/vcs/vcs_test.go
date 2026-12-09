@@ -356,6 +356,54 @@ func TestForgejoStatusTimestamp(t *testing.T) {
 	}
 }
 
+func TestForgejoMergeableVerdict(t *testing.T) {
+	p, _ := For("gitea")
+	parse := func(prFields string) string {
+		raw := []byte(`{"action":"opened","pull_request":{"number":1,` + prFields +
+			`},"repository":{"name":"w","owner":{"username":"a"}}}`)
+		pr, err := p.ParsePullRequest(raw)
+		if err != nil {
+			t.Fatalf("ParsePullRequest(%s): %v", prFields, err)
+		}
+		return pr.Mergeable
+	}
+	if got := parse(`"mergeable":true`); got != "mergeable" {
+		t.Errorf("mergeable=true → %q, want mergeable", got)
+	}
+	if got := parse(`"mergeable":false`); got != "conflicting" {
+		t.Errorf("mergeable=false → %q, want conflicting", got)
+	}
+	// A null or absent verdict means "not re-decided", never "no conflict".
+	if got := parse(`"mergeable":null`); got != "" {
+		t.Errorf("mergeable=null → %q, want empty", got)
+	}
+	if got := parse(`"title":"x"`); got != "" {
+		t.Errorf("absent mergeable → %q, want empty", got)
+	}
+}
+
+func TestGitlabMergeableVerdict(t *testing.T) {
+	p, _ := For("gitlab")
+	parse := func(mergeStatus string) string {
+		raw := []byte(`{"object_kind":"merge_request","project":{"path_with_namespace":"a/w"},` +
+			`"object_attributes":{"iid":1,"merge_status":"` + mergeStatus + `"}}`)
+		pr, err := p.ParsePullRequest(raw)
+		if err != nil {
+			t.Fatalf("ParsePullRequest(%s): %v", mergeStatus, err)
+		}
+		return pr.Mergeable
+	}
+	if got := parse("can_be_merged"); got != "mergeable" {
+		t.Errorf("can_be_merged → %q, want mergeable", got)
+	}
+	if got := parse("cannot_be_merged"); got != "conflicting" {
+		t.Errorf("cannot_be_merged → %q, want conflicting", got)
+	}
+	if got := parse("unchecked"); got != "" {
+		t.Errorf("unchecked → %q, want empty", got)
+	}
+}
+
 func TestForgejoParseCIStatusRepository(t *testing.T) {
 	p, _ := For("gitea")
 	st, err := p.ParseCIStatus([]byte(`{"sha":"abc","context":"ci","state":"success",

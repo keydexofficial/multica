@@ -74,9 +74,11 @@ type glMergeRequestPayload struct {
 		URL            string `json:"url"`
 		Draft          bool   `json:"draft"`
 		WorkInProgress bool   `json:"work_in_progress"`
-		CreatedAt      string `json:"created_at"`
-		UpdatedAt      string `json:"updated_at"`
-		LastCommit     struct {
+		// MergeStatus: can_be_merged | cannot_be_merged | unchecked.
+		MergeStatus string `json:"merge_status"`
+		CreatedAt   string `json:"created_at"`
+		UpdatedAt   string `json:"updated_at"`
+		LastCommit  struct {
 			ID string `json:"id"`
 		} `json:"last_commit"`
 	} `json:"object_attributes"`
@@ -103,9 +105,24 @@ func (gitlabProvider) ParsePullRequest(body []byte) (PullRequestEvent, error) {
 		HeadSHA:         d.ObjectAttributes.LastCommit.ID,
 		AuthorLogin:     d.User.Username,
 		AuthorAvatarURL: d.User.AvatarURL,
+		Mergeable:       gitLabMergeable(d.ObjectAttributes.MergeStatus),
 		CreatedAt:       normalizeGitLabTime(d.ObjectAttributes.CreatedAt),
 		UpdatedAt:       normalizeGitLabTime(d.ObjectAttributes.UpdatedAt),
 	}, nil
+}
+
+// gitLabMergeable maps GitLab's merge_status onto the shared verdict
+// vocabulary; "unchecked" (and anything unknown) stays empty so the upsert
+// preserves the last decided verdict.
+func gitLabMergeable(status string) string {
+	switch status {
+	case "can_be_merged":
+		return "mergeable"
+	case "cannot_be_merged":
+		return "conflicting"
+	default:
+		return ""
+	}
 }
 
 // normalizeGitLabTime converts GitLab's webhook timestamp format

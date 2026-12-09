@@ -44,7 +44,9 @@ func vcsPullRequestToResponse(p db.VcsPullRequest) GitHubPullRequestResponse {
 		PRCreatedAt:      timestampToString(p.PrCreatedAt),
 		PRUpdatedAt:      timestampToString(p.PrUpdatedAt),
 		MergeableState:   nil,
+		Mergeable:        textToPtr(p.Mergeable),
 		ChecksConclusion: nil,
+		FailedCheckNames: []string{},
 		Additions:        p.Additions,
 		Deletions:        p.Deletions,
 		ChangedFiles:     p.ChangedFiles,
@@ -72,13 +74,14 @@ func vcsPullRequestRowToResponse(p db.ListVCSPullRequestsByIssueRow) GitHubPullR
 		PRCreatedAt:      timestampToString(p.PrCreatedAt),
 		PRUpdatedAt:      timestampToString(p.PrUpdatedAt),
 		MergeableState:   nil,
+		Mergeable:        textToPtr(p.Mergeable),
 		ChecksConclusion: aggregateChecksConclusion(p.ChecksFailed, p.ChecksPassed, p.ChecksPending, p.ChecksTotal),
 		ChecksTotal:      p.ChecksTotal,
 		ChecksPassed:     p.ChecksPassed,
 		ChecksFailed:     p.ChecksFailed,
 		ChecksPending:    p.ChecksPending,
 		ChecksRunning:    p.ChecksPending,
-		FailedCheckNames: []string{},
+		FailedCheckNames: p.FailedCheckNames,
 		Additions:        p.Additions,
 		Deletions:        p.Deletions,
 		ChangedFiles:     p.ChangedFiles,
@@ -321,6 +324,8 @@ func (h *Handler) mirrorVCSPullRequest(ctx context.Context, conn db.VcsConnectio
 		Deletions:       ev.Deletions,
 		ChangedFiles:    ev.ChangedFiles,
 		HeadSha:         ev.HeadSHA,
+		// NULL keeps the stored verdict when the event carries none.
+		Mergeable: strToText(ev.Mergeable),
 	})
 	if err != nil {
 		slog.Warn("vcs: upsert pr failed", "err", err)

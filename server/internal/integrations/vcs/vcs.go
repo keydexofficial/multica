@@ -73,10 +73,14 @@ type PullRequestEvent struct {
 	Additions       int32
 	Deletions       int32
 	ChangedFiles    int32
-	MergedAt        string // RFC3339 or empty
-	ClosedAt        string
-	CreatedAt       string
-	UpdatedAt       string
+	// Mergeable is the provider's conflict verdict in the shared API
+	// vocabulary: "mergeable" | "conflicting" | "" (unknown / not reported).
+	// The upsert keeps the stored verdict when an event carries "".
+	Mergeable string
+	MergedAt  string // RFC3339 or empty
+	ClosedAt  string
+	CreatedAt string
+	UpdatedAt string
 }
 
 // Terminal reports whether this event is the PR's merge/close event, after
