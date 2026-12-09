@@ -1092,7 +1092,7 @@ function RuntimeStatusCell({
       if (machine.isCurrent && bootstrapping && machine.runtimes.length === 0) {
         return (
           <>
-            <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />
+            <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
             <span className="truncate">{t(($) => $.page.bootstrapping.title)}</span>
           </>
         );
@@ -1257,7 +1257,7 @@ function MikaSetupCard({
               disabled={!runtimeId || bootstrapMika.isPending}
             >
               {bootstrapMika.isPending && (
-                <Loader2 aria-hidden className="size-4 animate-spin" />
+                <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
               )}
               {t(($) => $.mika_setup.action)}
             </Button>

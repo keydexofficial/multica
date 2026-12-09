@@ -391,9 +391,35 @@ func TestOMAWorkspaceDeletionCleansUpRemoteSessions(t *testing.T) {
 	}
 }
 
+// omaSupervisorLockHeld reports whether another database session already owns
+// the OMA supervisor. The supervisor is a singleton per database (71243 is the
+// advisory-lock class), so a running server sharing this database prevents the
+// test from starting one.
+func omaSupervisorLockHeld(t *testing.T) bool {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := testPool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire supervisor lock probe: %v", err)
+	}
+	defer conn.Release()
+	key := testHandler.omaSpec().Descriptor.SupervisorLockKey
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(71243,$1::int)`, key).Scan(&locked); err != nil {
+		t.Fatalf("probe OMA supervisor lock: %v", err)
+	}
+	if locked {
+		_, _ = conn.Exec(ctx, `SELECT pg_advisory_unlock(71243,$1::int)`, key)
+	}
+	return !locked
+}
+
 func TestOMASupervisorStartsBridge(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")
+	}
+	if omaSupervisorLockHeld(t) {
+		t.Skip("another server owns the OMA supervisor lock; it shares this database")
 	}
 	withVCSBox(t)
 	cleanupOMAConnection(t)
