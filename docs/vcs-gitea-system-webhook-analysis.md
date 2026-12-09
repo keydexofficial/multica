@@ -11,8 +11,10 @@
 - Self-hosted Multica 可以**同时**支持 GitHub 与 Gitea：GitHub 走独立的 GitHub App 集成，Gitea/Forgejo/GitLab 走 self-hosted VCS 集成，两者并行，一个 workspace 还可以连接多个 VCS 实例。
 - PR/MR 自动关联 issue 的规则两套集成一致：identifier 出现在分支名或 PR 标题中，或在 body 中紧跟 `Closes` / `Fixes` / `Resolves`。
 - Gitea 有管理员级 **system webhook**，所以不必每个仓库配一次；但每个 Multica workspace 仍需各自的 webhook。
+- GitLab 的 System Hook 在 Multica 中同样是「实例级 scope + 每个 workspace 一条」，不是「全实例一条、由服务端分发到多个 workspace」。
 - 在 Multica 服务端增加「按 workspace 已连接仓库过滤事件」**只能减少噪音**，不能把 webhook 数量降到 1：一条 webhook 只有一个 URL 和一个 secret，而 URL 中的 connection id 决定了事件只能投递给一个 workspace。
 - 若目标是「整个 Gitea 实例只配一条 webhook」，需要新增 fan-out 端点 + 部署级验签 secret，属于设计变更，不是加过滤就能实现。
+- fan-out 可以同时覆盖 PR 和 CI status，但 CI 有额外前提：Gitea 需 1.23+，且需要扩展 status 解析以取得仓库信息；GitLab System Hook 不投递 pipeline 事件，无法用同样方式分发 CI。
 
 ## 2. 两套集成的关系
 
@@ -121,9 +123,26 @@ GitLab 能识别 system hook 是因为 `X-Gitlab-Event: System Hook`。Gitea/For
 1. 在 connection 上增加「system webhook 模式」标记（连接表单复选项），仅该模式下按 workspace 仓库列表过滤，并为 Gitea adapter 补上 `RepositoryAccessChecker`（例如校验 `GET /api/v1/repos/{owner}/{name}`）。
 2. 新增专用路由，见下一节。
 
+### 5.5 GitLab System Hook 已经做到了什么
+
+常有人把「支持 System Hook」理解成「全实例只配一条、由 Multica 分发给所有 workspace」。实际不是：
+
+- System Hook 仍然填某个 connection 的 URL 和该连接的 secret（GitLab `Secret token` 逐字比对，`gitlab.go:50-56`）；一条投递只通过一个连接的验签。
+- 命中后的 mirror 始终使用 `conn.WorkspaceID`（`vcs_webhook.go:283-390`），只写入这一个 workspace。
+- 因此 N 个 workspace 仍需在 GitLab 管理员区建 N 条 System Hook（GitLab 允许多条）。官方文档的措辞是避免**每个项目**建 hook（`vcs-integration.mdx:102`），不是全实例一条。
+- System Hook 只投递 MR 事件，不投递 Pipeline 事件（`gitlab.go:30-45` 也只把 System Hook 中的 `merge_request` 识别为 PR 事件）；CI 状态仍需 project/group 的 pipeline webhook。
+
+GitLab 这条路线相比 Gitea 现状多出的能力，正是要做「Gitea system webhook + 过滤」时需要补的三项：
+
+1. 通过 `X-Gitlab-Event: System Hook` 识别来源；
+2. `gitLabSystemHookRepoAllowed` 按 workspace 仓库列表过滤（`vcs_webhook.go:232-257`）；
+3. token 可读性检查（`RepositoryReadable`，`gitlab.go:248-251`）。
+
+补齐后 webhook 数量仍然是每 workspace 一条。
+
 ## 6. 如果目标是「整个实例只配一条 webhook」
 
-这需要 fan-out 路由，属于新功能：
+这需要 fan-out 路由，属于新功能。PR 与 CI status 走同一个端点，但 CI 有额外前提，见 6.1：
 
 1. 新增部署级端点，例如 `POST /api/webhooks/vcs/system/{provider}`；
 2. 使用部署级 secret（env，例如 `MULTICA_VCS_SYSTEM_HOOK_SECRET`）验签——各 connection 的 secret 不同，一条投递不可能同时匹配多个连接级 secret；
@@ -135,6 +154,30 @@ GitLab 能识别 system hook 是因为 `X-Gitlab-Event: System Hook`。Gitea/For
 - 一个全实例共享 secret 的爆炸半径变大；
 - 连接级 secret 轮换语义需要重新设计；
 - system hook 的处理逻辑不能只是「加一层过滤」，而是分发模型变化。
+
+### 6.1 CI status 能否一起 fan-out
+
+Multica 侧已具备复用条件：
+
+- `EventKind` 识别 `status` → `EventCIStatus`（`forgejo.go:32-45`）；
+- `mirrorVCSCIStatus` 以 `(connection_id, sha)` 写入 commit status，再按 `head_sha` 找关联 issue 并广播（`vcs_webhook.go:392-427`）。
+
+镜像逻辑不关心事件来自仓库 hook 还是 system hook，所以共享端点只需把 `status` 事件路由到命中的 connection 即可。
+
+Gitea 侧取决于版本：
+
+- 历史上 system webhook 收不到 commit status 事件（go-gitea/gitea#18852）。
+- Gitea **1.23.0**（PR #27151）新增专门的 commit status webhook 事件，维护者确认 system webhook 也会触发。
+- 更老的实例上 system hook 可能没有 `status` 事件，CI 仍需仓库/组织级 hook。部署前应在实例的 admin system hook 事件列表中确认。
+
+路由需要补一项解析：Gitea 的 `status` payload 带 `repository` 和 `commit`，但 Multica 当前的 `fjStatusPayload` 只取 `sha/context/state`（`forgejo.go:138-168`）。做 fan-out 时必须扩展解析器读出 repo owner/name，与 PR 一样先做仓库匹配，否则只能：
+
+- 广播给同实例所有 connection，让各自按 sha 匹配——能用，但每个 workspace 都会写一行状态，且同一 sha 出现在多个仓库时状态会混；
+- 或放弃 CI 的仓库过滤，只做 sha 匹配。
+
+GitLab 差异：System Hook 不投递 Pipeline 事件，所以同样的共享端点方案对 GitLab 的 CI 无效，仍需 project/group 的 pipeline webhook。
+
+容量注意：`status` 事件频率远高于 PR（每个 commit × 每个 context 一次）。fan-out 到多个 workspace 时先按仓库过滤剪枝；写入最好走异步队列，而不是在请求内串行处理——PR 路径已有 5 秒 lookup 预算（`vcsWebhookLookupBudget`，`vcs_webhook.go:199`），多 workspace 会放大超时风险。
 
 ## 7. 不改核心代码的替代方案：relay
 
@@ -152,6 +195,7 @@ Gitea 只配一条 system webhook 指向自建 relay；relay 按仓库匹配后�
 | 仓库多、能接受无关 PR 进入 DB | Gitea system webhook（每个 workspace 一条），功能可用但有噪音 |
 | 希望减少噪音 | 实现连接级「system webhook 模式」+ 仓库白名单（复用并泛化 `gitLabSystemHookRepoAllowed`），仍需每 workspace 一条 |
 | 希望实例级只配一条 | 新增 fan-out 端点 + 部署级 secret，或部署 relay |
+| 希望 PR + CI 都 fan-out | Gitea 1.23+：扩展 status 解析并按仓库路由，PR 与 CI 共用共享端点；GitLab System Hook 不投递 pipeline 事件，CI 仍用 project/group hook |
 
 ## 9. 代码索引
 
@@ -165,9 +209,14 @@ Gitea 只配一条 system webhook 指向自建 relay；relay 按仓库匹配后�
 | `server/internal/handler/vcs.go:160-253` | `ConnectVCS`：校验 token、生成连接级 webhook secret |
 | `server/internal/handler/vcs.go:48-67` | webhook path / URL 构造 |
 | `server/internal/handler/vcs_webhook.go:90-195` | `HandleVCSWebhook`，含 GitLab system hook 分支 |
+| `server/internal/handler/vcs_webhook.go:196-199` | `vcsWebhookLookupBudget`（5 秒） |
 | `server/internal/handler/vcs_webhook.go:232-257` | `gitLabSystemHookRepoAllowed` |
 | `server/internal/handler/vcs_webhook.go:283-390` | `mirrorVCSPullRequest`，自动关联与完成 |
+| `server/internal/handler/vcs_webhook.go:392-427` | `mirrorVCSCIStatus`，按 `(connection_id, sha)` 写入 |
 | `server/internal/integrations/vcs/forgejo.go:32-45` | Gitea/Forgejo 事件类型识别 |
 | `server/internal/integrations/vcs/forgejo.go:49-65` | `X-Gitea-Signature` 验签 |
+| `server/internal/integrations/vcs/forgejo.go:138-168` | `ParseCIStatus`（当前不解析 repository） |
+| `server/internal/integrations/vcs/gitlab.go:30-45` | GitLab 事件识别；System Hook 只认 `merge_request` |
+| `server/internal/integrations/vcs/gitlab.go:50-56` | `X-Gitlab-Token` 逐字比对 |
 | `server/internal/integrations/vcs/gitlab.go:248-251` | `RepositoryReadable` |
 | `apps/docs/content/docs/vcs-integration.mdx:76-104` | 官方 webhook 注册与 System Hook 说明（各语言版本同步） |
