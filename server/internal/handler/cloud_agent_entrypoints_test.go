@@ -11,9 +11,9 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
-// Claude and OMA refuse chat and quick-create before anything is persisted:
-// their bridges run issue runs only. Qoder Cloud Agents runs chat turns and
-// creates quick-create issues itself.
+// Claude Managed Agents refuses chat and quick-create before anything is
+// persisted: its bridge runs issue runs only. OMA and Qoder run chat turns and
+// create quick-create issues themselves.
 func TestCloudAgentChatAndQuickCreateEntrypoints(t *testing.T) {
 	if testPool == nil {
 		t.Skip("database not available")
@@ -23,7 +23,7 @@ func TestCloudAgentChatAndQuickCreateEntrypoints(t *testing.T) {
 		refused        bool
 	}{
 		{"claude_managed", "Claude Managed Agents", true},
-		{"oma_cloud", "OMA Managed Agents", true},
+		{"oma_cloud", "OMA Managed Agents", false},
 		{"qoder_cloud", "Qoder Cloud Agents", false},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
