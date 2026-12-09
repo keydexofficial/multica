@@ -356,6 +356,77 @@ func TestForgejoStatusTimestamp(t *testing.T) {
 	}
 }
 
+func TestForgejoParseCIStatusRepository(t *testing.T) {
+	p, _ := For("gitea")
+	st, err := p.ParseCIStatus([]byte(`{"sha":"abc","context":"ci","state":"success",
+		"repository":{"name":"widget","full_name":"acme/widget","owner":{"username":"acme"}}}`))
+	if err != nil {
+		t.Fatalf("ParseCIStatus: %v", err)
+	}
+	if st.RepoOwner != "acme" || st.RepoName != "widget" {
+		t.Errorf("repo identity = %q/%q, want acme/widget", st.RepoOwner, st.RepoName)
+	}
+
+	// full_name is the fallback when the owner/name fields are absent.
+	st, err = p.ParseCIStatus([]byte(`{"sha":"abc","state":"success","repository":{"full_name":"acme/widget"}}`))
+	if err != nil {
+		t.Fatalf("ParseCIStatus: %v", err)
+	}
+	if st.RepoOwner != "acme" || st.RepoName != "widget" {
+		t.Errorf("fallback repo identity = %q/%q, want acme/widget", st.RepoOwner, st.RepoName)
+	}
+
+	// A payload without repository leaves both fields empty so fan-out skips it.
+	st, err = p.ParseCIStatus([]byte(`{"sha":"abc","state":"success"}`))
+	if err != nil {
+		t.Fatalf("ParseCIStatus: %v", err)
+	}
+	if st.RepoOwner != "" || st.RepoName != "" {
+		t.Errorf("repo identity = %q/%q, want empty", st.RepoOwner, st.RepoName)
+	}
+}
+
+func TestForgejoRepositoryReadable(t *testing.T) {
+	p, _ := For("gitea")
+	checker, ok := p.(RepositoryAccessChecker)
+	if !ok {
+		t.Fatal("gitea provider does not implement RepositoryAccessChecker")
+	}
+	cases := []struct {
+		name    string
+		status  int
+		body    string
+		want    bool
+		wantErr bool
+	}{
+		{"readable", http.StatusOK, `{"full_name":"acme/widget"}`, true, false},
+		{"wrong repository", http.StatusOK, `{"full_name":"acme/other"}`, false, false},
+		{"unauthorized", http.StatusUnauthorized, "", false, false},
+		{"forbidden", http.StatusForbidden, "", false, false},
+		{"not found", http.StatusNotFound, "", false, false},
+		{"server error", http.StatusInternalServerError, "", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/v1/repos/acme/widget" {
+					t.Errorf("path = %q", r.URL.Path)
+				}
+				if r.Header.Get("Authorization") != "token tok" {
+					t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			got, err := checker.RepositoryReadable(context.Background(), srv.URL, "acme", "widget", "tok")
+			if (err != nil) != tc.wantErr || got != tc.want {
+				t.Fatalf("got=%v err=%v want=%v wantErr=%v", got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestGitlabRepositoryReadable(t *testing.T) {
 	cases := []struct {
 		status int

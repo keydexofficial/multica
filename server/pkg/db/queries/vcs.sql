@@ -11,6 +11,17 @@ ORDER BY created_at ASC;
 SELECT * FROM vcs_connection
 WHERE id = $1;
 
+-- name: ListVCSConnectionsByProviderWithRepos :many
+-- Fan-out targets for an instance-wide system webhook: every connection whose
+-- provider is in the requested set (the URL segment's provider family) plus
+-- its workspace's registered repository list, so the handler can filter a
+-- single delivery without a per-connection workspace lookup.
+SELECT c.*, w.repos
+FROM vcs_connection c
+JOIN workspace w ON w.id = c.workspace_id
+WHERE c.provider = ANY($1::text[])
+ORDER BY c.created_at ASC;
+
 -- name: UpsertVCSConnection :one
 -- Reconnecting the same instance rotates the stored token/secret, provider,
 -- and identity in place rather than creating a duplicate row.

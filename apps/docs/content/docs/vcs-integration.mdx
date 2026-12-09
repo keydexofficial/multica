@@ -43,6 +43,8 @@ Both are required: the switch decides whether the feature is offered, and the ke
 
 Set `MULTICA_PUBLIC_URL` to the server's public base URL so Multica can show a ready-to-paste webhook URL. Without it, the UI shows only the webhook path and you prepend your own origin.
 
+To accept one instance-wide system webhook instead of a webhook per repository, also set `MULTICA_VCS_SYSTEM_WEBHOOK_SECRET` to a shared secret. See [Instance-wide system webhook](#instance-wide-system-webhook).
+
 ## Connect a workspace
 
 <Steps>
@@ -103,6 +105,26 @@ GitLab also supports an instance-wide **System Hook** under the administrator ar
 
 Multica authenticates every delivery against the stored secret, so a webhook without the matching secret is rejected.
 
+
+## Instance-wide system webhook
+
+Self-hosted deployments can accept one webhook for an entire Gitea/Forgejo instance (or a GitLab System Hook) instead of registering a webhook on every repository. Each delivery is fanned out to the workspaces that registered the event's repository.
+
+1. Set a deployment secret:
+
+   ```sh
+   MULTICA_VCS_SYSTEM_WEBHOOK_SECRET=<random string>
+   ```
+
+2. In the provider's administration area, create one system webhook pointing at
+   `https://<api-host>/api/webhooks/vcs/system/gitea` and enter the same value as the secret. The segment picks the provider family: `gitea` or `forgejo` both serve Gitea and Forgejo connections; use `gitlab` for GitLab.
+3. Choose the events:
+   - **Gitea / Forgejo**: enable **Pull Request** and **Commit Status**. Commit status events require Gitea 1.23 or newer.
+   - **GitLab**: a System Hook sends the secret as `X-Gitlab-Token` and delivers merge request events only, not pipelines.
+
+A workspace receives an event only when it lists the repository under **Settings → Code → Repositories** and the connection token can read that repository. Other workspaces receive nothing. A `202` response means the delivery was accepted; it does not mean a repository matched. When the same repository is registered in several workspaces, each mirrors its own copy.
+
+The secret is shared by the whole deployment, and deliveries are matched by repository path alone. Register the endpoint only on instances you control, and avoid pointing two different instances of the same provider at it.
 
 ## What gets mirrored
 

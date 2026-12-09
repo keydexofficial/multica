@@ -1290,6 +1290,10 @@
     "hosts_hint": "GitLab, Gitea, or Forgejo.",
     "connect_another": "Connect another",
     "connection_actions": "Actions for {{url}}",
+    "system_webhook_title": "System webhook",
+    "system_webhook_description": "One webhook for the whole instance. Only repositories listed under Repositories are mirrored, and each connection's token must be able to read them.",
+    "system_webhook_provider_hint": "Replace {provider} with gitea, forgejo, or gitlab.",
+    "system_webhook_setup_hint": "Use MULTICA_VCS_SYSTEM_WEBHOOK_SECRET as the secret; in Gitea enable Pull Request and Commit Status events.",
     "webhook_done": "I've saved it"
   },
   "lark": {

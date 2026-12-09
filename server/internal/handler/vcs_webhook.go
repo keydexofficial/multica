@@ -158,7 +158,7 @@ func (h *Handler) HandleVCSWebhook(w http.ResponseWriter, r *http.Request) {
 					writeError(w, http.StatusServiceUnavailable, "workspace lookup failed")
 					return
 				}
-				if !gitLabSystemHookRepoAllowed(ws.Repos, conn.InstanceUrl, pr.RepoOwner, pr.RepoName) {
+				if !systemHookRepoAllowed(ws.Repos, conn.InstanceUrl, pr.RepoOwner, pr.RepoName) {
 					break
 				}
 				if checker, ok := provider.(vcs.RepositoryAccessChecker); ok {
@@ -226,10 +226,12 @@ func (h *Handler) fillVCSPullRequestStats(ctx context.Context, conn db.VcsConnec
 	return ev
 }
 
-// A system hook covers the entire GitLab instance. Only repositories explicitly
-// configured in this workspace may affect its issues; a similarly named repo
-// on another host or under another namespace must not match.
-func gitLabSystemHookRepoAllowed(raw []byte, instanceURL, owner, name string) bool {
+// An instance-wide system hook covers every repository on the provider. Only
+// repositories explicitly configured in a workspace may affect its issues; a
+// similarly named repo on another host or under another namespace must not
+// match. Shared by the GitLab system hook and the token-provider fan-out
+// endpoint.
+func systemHookRepoAllowed(raw []byte, instanceURL, owner, name string) bool {
 	var repos []workspaceRepoRef
 	if json.Unmarshal(raw, &repos) != nil || owner == "" || name == "" {
 		return false

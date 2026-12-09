@@ -43,6 +43,8 @@ Les deux sont requises : l'interrupteur détermine si la fonctionnalité est pro
 
 Définissez `MULTICA_PUBLIC_URL` sur l'URL de base publique du serveur pour que Multica puisse afficher une URL de webhook prête à coller. Sans elle, l'interface n'affiche que le chemin du webhook et vous devez y ajouter vous-même votre origine.
 
+Pour utiliser un seul webhook système à l'échelle de l'instance au lieu d'un webhook par dépôt, définissez aussi `MULTICA_VCS_SYSTEM_WEBHOOK_SECRET` avec un secret partagé. Voir « Webhook système à l'échelle de l'instance » ci-dessous.
+
 ## Connecter un espace de travail
 
 <Steps>
@@ -102,6 +104,25 @@ Settings → Webhooks :
 Un administrateur GitLab peut aussi configurer un [System Hook](https://docs.gitlab.com/administration/system_hooks/) pour toute l'instance, avec la même URL et le même secret, en activant **Merge request events**. Multica ne traite ses événements de MR que pour les dépôts enregistrés dans **Paramètres → Code → Dépôts** de cet espace de travail, appartenant à l'instance GitLab connectée et lisibles avec le jeton de connexion. Les autres événements système sont ignorés. Les dépôts peuvent utiliser des URL de clonage HTTPS ou SSH. Cela évite de créer un hook par projet, mais nécessite un administrateur GitLab. Les System Hooks n'envoient pas d'événements Pipeline : conservez les webhooks Pipeline de projet ou de groupe pour l'état de la CI. Les deux peuvent coexister. Une réponse `202` confirme la réception, sans garantir qu'une tâche a été liée ou a changé de statut. Les MR fusionnées avant la connexion ne sont pas rejouées.
 
 Multica authentifie chaque livraison à l'aide du secret stocké : un webhook qui n'a pas le secret correspondant est rejeté.
+
+## Webhook système à l'échelle de l'instance
+
+Les déploiements auto-hébergés peuvent utiliser un seul webhook pour toute une instance Gitea/Forgejo (ou un System Hook GitLab) au lieu d'enregistrer un webhook sur chaque dépôt. Chaque livraison est répartie vers les espaces de travail qui ont enregistré le dépôt de l'événement.
+
+1. Définissez un secret de déploiement :
+
+   ```sh
+   MULTICA_VCS_SYSTEM_WEBHOOK_SECRET=<chaîne aléatoire>
+   ```
+
+2. Dans l'administration du fournisseur, créez un webhook système pointant vers `https://<api-host>/api/webhooks/vcs/system/gitea` et saisissez la même valeur comme secret. Le segment choisit la famille de fournisseur : `gitea` ou `forgejo` couvrent les connexions Gitea et Forgejo indifféremment ; utilisez `gitlab` pour GitLab.
+3. Choisissez les événements :
+   - **Gitea / Forgejo** : activez **Pull Request** et **Commit Status**. Les événements Commit Status nécessitent Gitea 1.23 ou une version ultérieure.
+   - **GitLab** : un System Hook envoie le secret dans `X-Gitlab-Token` et ne livre que les événements de merge request, pas les pipelines.
+
+Un espace de travail ne reçoit l'événement que s'il liste le dépôt dans **Paramètres → Code → Dépôts** et si le jeton de la connexion peut lire ce dépôt. Les autres espaces de travail ne reçoivent rien. Une réponse `202` signifie que la livraison a été acceptée, pas qu'un dépôt a été trouvé. Si le même dépôt est enregistré dans plusieurs espaces de travail, chacun en reflète sa propre copie.
+
+Ce secret est partagé par tout le déploiement et les livraisons ne sont mises en correspondance que par chemin de dépôt. N'enregistrez l'endpoint que sur des instances que vous contrôlez, et évitez d'y connecter deux instances différentes d'un même fournisseur.
 
 ## Ce qui est reflété
 

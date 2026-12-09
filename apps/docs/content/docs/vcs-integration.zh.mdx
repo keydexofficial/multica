@@ -43,6 +43,8 @@ MULTICA_VCS_SECRET_KEY=<base64 32 字节密钥>
 
 设置 `MULTICA_PUBLIC_URL` 为服务端的公网基础地址，Multica 即可直接给出可粘贴的 Webhook 地址；否则界面只显示 Webhook 路径，需自行拼接来源地址。
 
+若要使用一条实例级 system webhook 代替为每个仓库单独注册，还需把 `MULTICA_VCS_SYSTEM_WEBHOOK_SECRET` 设为共享密钥。见下文「实例级 system webhook」。
+
 ## 连接工作区
 
 <Steps>
@@ -104,6 +106,25 @@ GitLab 管理员也可以配置实例级 **System Hook**：使用同一 Webhook 
 </Callout>
 
 Multica 会用存储的密钥校验每次投递，因此没有匹配密钥的 Webhook 会被拒绝。
+
+## 实例级 system webhook
+
+自部署实例可以为整个 Gitea/Forgejo 实例（或 GitLab System Hook）只配置一条 webhook，而不必为每个仓库单独注册。每次投递会按事件中的仓库分发到已登记该仓库的 workspace。
+
+1. 设置部署密钥：
+
+   ```sh
+   MULTICA_VCS_SYSTEM_WEBHOOK_SECRET=<随机字符串>
+   ```
+
+2. 在提供方的管理后台创建一条 system webhook，指向 `https://<api-host>/api/webhooks/vcs/system/gitea`，密钥填入同一个值。路径段选择 provider 族：`gitea` 或 `forgejo` 均可匹配按任一标签连接的 Gitea/Forgejo 实例；GitLab 使用 `gitlab`。
+3. 选择事件：
+   - **Gitea / Forgejo**：勾选 **Pull Request** 与 **Commit Status**。Commit Status 事件需要 Gitea 1.23 或更新版本。
+   - **GitLab**：System Hook 通过 `X-Gitlab-Token` 传递密钥，且只投递 merge request 事件，不投递 pipeline。
+
+只有当 workspace 在 **设置 → 代码 → 仓库** 中登记了该仓库、且连接令牌能读取该仓库时，事件才会分发到该 workspace；其他 workspace 不会收到。返回 `202` 只表示投递已被接受，不表示匹配到了仓库。同一仓库被多个 workspace 登记时，各自镜像一份。
+
+该密钥为整个部署共享，且投递仅按仓库路径匹配。请只在你完全控制的实例上登记此端点，并避免同一 provider 的两个不同实例同时使用它。
 
 ## 镜像的内容
 

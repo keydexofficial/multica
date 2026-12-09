@@ -1280,6 +1280,10 @@
     "hosts_hint": "GitLab、Gitea、Forgejo に対応しています。",
     "connect_another": "さらに接続",
     "connection_actions": "{{url}} の操作",
+    "system_webhook_title": "システム Webhook",
+    "system_webhook_description": "インスタンス全体で 1 つの Webhook を使います。ミラーされるのは「リポジトリ」に登録されたものだけで、各接続のトークンがそれらを読み取れる必要があります。",
+    "system_webhook_provider_hint": "{provider} を gitea、forgejo、gitlab のいずれかに置き換えます。",
+    "system_webhook_setup_hint": "Secret には MULTICA_VCS_SYSTEM_WEBHOOK_SECRET を使用し、Gitea では Pull Request と Commit Status イベントを有効にします。",
     "webhook_done": "保存しました"
   },
   "lark": {

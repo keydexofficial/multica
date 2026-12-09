@@ -1280,6 +1280,10 @@
     "hosts_hint": "GitLab、Gitea 或 Forgejo。",
     "connect_another": "再連線一個",
     "connection_actions": "{{url}} 的操作",
+    "system_webhook_title": "系統 Webhook",
+    "system_webhook_description": "一條實例級 Webhook 覆蓋所有儲存庫。只鏡像登記在「儲存庫」中的儲存庫，且每個連線的權杖必須能讀取該儲存庫。",
+    "system_webhook_provider_hint": "將 {provider} 替換為 gitea、forgejo 或 gitlab。",
+    "system_webhook_setup_hint": "Secret 使用 MULTICA_VCS_SYSTEM_WEBHOOK_SECRET；在 Gitea 中勾選 Pull Request 與 Commit Status 事件。",
     "webhook_done": "我已儲存"
   },
   "lark": {

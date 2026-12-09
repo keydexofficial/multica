@@ -606,6 +606,10 @@ import {
   EMPTY_GITHUB_CONNECT_RESPONSE,
   EMPTY_LIST_GITHUB_INSTALLATIONS_RESPONSE,
   EMPTY_LIST_GITHUB_REPOSITORIES_RESPONSE,
+  ListVCSConnectionsResponseSchema,
+  EMPTY_LIST_VCS_CONNECTIONS_RESPONSE,
+  ConnectVCSResponseSchema,
+  EMPTY_CONNECT_VCS_RESPONSE,
   RuntimeModelListRequestSchema,
   MALFORMED_RUNTIME_MODEL_LIST_REQUEST,
   SkillSchema,
@@ -6284,17 +6288,29 @@ export class ApiClient {
 
   // VCS integration (Forgejo / Gitea / GitLab)
   async listVCSConnections(workspaceId: string): Promise<ListVCSConnectionsResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`);
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    return parseWithFallback(
+      await this.fetch(endpoint),
+      ListVCSConnectionsResponseSchema,
+      EMPTY_LIST_VCS_CONNECTIONS_RESPONSE,
+      { endpoint: `GET ${endpoint}` },
+    );
   }
 
   async connectVCS(
     workspaceId: string,
     body: ConnectVCSRequest,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    return parseWithFallback(
+      await this.fetch(endpoint, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      ConnectVCSResponseSchema,
+      EMPTY_CONNECT_VCS_RESPONSE,
+      { endpoint: `POST ${endpoint}` },
+    );
   }
 
   async deleteVCSConnection(workspaceId: string, connectionId: string): Promise<void> {
@@ -6307,9 +6323,12 @@ export class ApiClient {
     workspaceId: string,
     connectionId: string,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(
-      `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`,
-      { method: "POST" },
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`;
+    return parseWithFallback(
+      await this.fetch(endpoint, { method: "POST" }),
+      ConnectVCSResponseSchema,
+      EMPTY_CONNECT_VCS_RESPONSE,
+      { endpoint: `POST ${endpoint}` },
     );
   }
 

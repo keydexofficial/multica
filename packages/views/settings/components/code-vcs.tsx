@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FolderGit2, GitBranch, MoreHorizontal, RefreshCw, Unplug } from "@multica/ui/icons";
+import { FolderGit2, GitBranch, MoreHorizontal, RefreshCw, Unplug, Webhook } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -147,6 +147,13 @@ export function VCSConnectionRows() {
     }
   }
 
+  const systemWebhookURL =
+    data?.system_webhook_url_template || data?.system_webhook_path_template || "";
+  // The template's {provider} segment is only useful before anything is
+  // connected; once this workspace has connections, show a ready-to-paste URL
+  // per provider family it actually uses.
+  const systemWebhookProviders = [...new Set(connections.map((c) => c.provider))];
+
   const connectDetail = !canManage
     ? connections.length === 0
       ? t(($) => $.vcs.contact_admin)
@@ -250,6 +257,58 @@ export function VCSConnectionRows() {
                 : t(($) => $.vcs.connect_another)}
             </Button>
           ) : null}
+        </SettingsRow>
+      ) : null}
+
+      {canManage && data?.system_webhook_available && systemWebhookURL ? (
+        <SettingsRow
+          label={
+            <span className="flex min-w-0 items-center gap-3">
+              <HostMark>
+                <Webhook className="size-4" />
+              </HostMark>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                {t(($) => $.vcs.system_webhook_title)}
+              </span>
+            </span>
+          }
+          description={
+            <span className="block space-y-2 pl-12">
+              {systemWebhookProviders.length > 0 ? (
+                systemWebhookProviders.map((p) => (
+                  <CopyField
+                    key={p}
+                    id={`vcs-system-webhook-${p}`}
+                    label={PROVIDER_LABELS[p] ?? p}
+                    value={systemWebhookURL.replace("{provider}", p)}
+                    onCopy={copy}
+                    copyLabel={t(($) => $.vcs.copy)}
+                  />
+                ))
+              ) : (
+                <>
+                  <CopyField
+                    id="vcs-system-webhook-url"
+                    label={t(($) => $.vcs.webhook_url_label)}
+                    value={systemWebhookURL}
+                    onCopy={copy}
+                    copyLabel={t(($) => $.vcs.copy)}
+                  />
+                  <span className="block text-caption text-muted-foreground">
+                    {t(($) => $.vcs.system_webhook_provider_hint)}
+                  </span>
+                </>
+              )}
+              <span className="block text-caption text-muted-foreground">
+                {t(($) => $.vcs.system_webhook_description)}
+              </span>
+              <span className="block text-caption text-muted-foreground">
+                {t(($) => $.vcs.system_webhook_setup_hint)}
+              </span>
+            </span>
+          }
+        >
+          {null}
         </SettingsRow>
       ) : null}
 

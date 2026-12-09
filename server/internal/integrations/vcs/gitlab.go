@@ -194,6 +194,9 @@ func (gitlabProvider) ParseCIStatus(body []byte) (CIStatusEvent, error) {
 		State:     normalizeGitLabPipelineState(d.ObjectAttributes.Status),
 		TargetURL: d.ObjectAttributes.URL,
 		UpdatedAt: normalizeGitLabTime(updatedAt),
+		// No RepoOwner/RepoName: GitLab System Hooks do not deliver pipeline
+		// events, and the instance-wide fan-out endpoint skips CI statuses
+		// without a repository identity.
 	}, nil
 }
 

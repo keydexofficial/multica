@@ -13,7 +13,7 @@
 - Gitea 有管理员级 **system webhook**，所以不必每个仓库配一次；但每个 Multica workspace 仍需各自的 webhook。
 - GitLab 的 System Hook 在 Multica 中同样是「实例级 scope + 每个 workspace 一条」，不是「全实例一条、由服务端分发到多个 workspace」。
 - 在 Multica 服务端增加「按 workspace 已连接仓库过滤事件」**只能减少噪音**，不能把 webhook 数量降到 1：一条 webhook 只有一个 URL 和一个 secret，而 URL 中的 connection id 决定了事件只能投递给一个 workspace。
-- 若目标是「整个 Gitea 实例只配一条 webhook」，需要新增 fan-out 端点 + 部署级验签 secret，属于设计变更，不是加过滤就能实现。
+- 「整个 Gitea 实例只配一条 webhook」的 fan-out 端点 + 部署级验签 secret 已在本仓库实现，见第 6 节。
 - fan-out 可以同时覆盖 PR 和 CI status，但 CI 有额外前提：Gitea 需 1.23+，且需要扩展 status 解析以取得仓库信息；GitLab System Hook 不投递 pipeline 事件，无法用同样方式分发 CI。
 
 ## 2. 两套集成的关系
@@ -93,8 +93,8 @@ systemHook := conn.Provider == string(vcs.KindGitLab) && r.Header.Get("X-Gitlab-
 
 只有 `systemHook == true` 时才会走仓库过滤（`vcs_webhook.go:154-181`）：
 
-- `gitLabSystemHookRepoAllowed(ws.Repos, ...)`：仓库必须出现在该 workspace 的 Settings → Code → Repositories 列表中，且 instance URL 匹配；
-- 若 provider 实现 `RepositoryAccessChecker`，再校验连接 token 对该仓库可读（目前只有 GitLab 实现，`gitlab.go:248-251`）。
+- `systemHookRepoAllowed(ws.Repos, ...)`：仓库必须出现在该 workspace 的 Settings → Code → Repositories 列表中，且 instance URL 匹配；
+- 若 provider 实现 `RepositoryAccessChecker`，再校验连接 token 对该仓库可读（GitLab 与 Gitea/Forgejo 均已实现，`gitlab.go:248-251`、`forgejo.go`）。
 
 Gitea/Forgejo 的 system webhook 会被当作普通 PR 事件处理：
 
@@ -118,7 +118,7 @@ Gitea/Forgejo 的 system webhook 会被当作普通 PR 事件处理：
 
 GitLab 能识别 system hook 是因为 `X-Gitlab-Event: System Hook`。Gitea/Forgejo 的 system webhook 与仓库 webhook 使用相同的 `X-Gitea-Event: pull_request` 头，服务端无法区分来源。
 
-因此不能无脑复用 `gitLabSystemHookRepoAllowed`：现有 Gitea 用户使用仓库级 hook，且不要求在 Settings → Code → Repositories 登记仓库；直接加白名单会让这些链路中断。安全做法二选一：
+因此不能无脑复用 `systemHookRepoAllowed`：现有 Gitea 用户使用仓库级 hook，且不要求在 Settings → Code → Repositories 登记仓库；直接加白名单会让这些链路中断。安全做法二选一：
 
 1. 在 connection 上增加「system webhook 模式」标记（连接表单复选项），仅该模式下按 workspace 仓库列表过滤，并为 Gitea adapter 补上 `RepositoryAccessChecker`（例如校验 `GET /api/v1/repos/{owner}/{name}`）。
 2. 新增专用路由，见下一节。
@@ -135,24 +135,35 @@ GitLab 能识别 system hook 是因为 `X-Gitlab-Event: System Hook`。Gitea/For
 GitLab 这条路线相比 Gitea 现状多出的能力，正是要做「Gitea system webhook + 过滤」时需要补的三项：
 
 1. 通过 `X-Gitlab-Event: System Hook` 识别来源；
-2. `gitLabSystemHookRepoAllowed` 按 workspace 仓库列表过滤（`vcs_webhook.go:232-257`）；
+2. `systemHookRepoAllowed` 按 workspace 仓库列表过滤（`vcs_webhook.go:232-257`）；
 3. token 可读性检查（`RepositoryReadable`，`gitlab.go:248-251`）。
 
 补齐后 webhook 数量仍然是每 workspace 一条。
 
-## 6. 如果目标是「整个实例只配一条 webhook」
+## 6. 单条 webhook 的 fan-out 设计（已实现）
 
-这需要 fan-out 路由，属于新功能。PR 与 CI status 走同一个端点，但 CI 有额外前提，见 6.1：
+本仓库已实现 fan-out，融合了下面的设计与 6.1 的 CI 处理：
 
 1. 新增部署级端点，例如 `POST /api/webhooks/vcs/system/{provider}`；
 2. 使用部署级 secret（env，例如 `MULTICA_VCS_SYSTEM_HOOK_SECRET`）验签——各 connection 的 secret 不同，一条投递不可能同时匹配多个连接级 secret；
 3. 解析 repo owner/name 后，查找同 provider、同 instance URL 的所有 connection，逐个按 workspace 仓库列表过滤，命中的才 mirror；
 4. 需要新的查询（如 `ListVCSConnectionsByProviderAndInstance`），并明确「同一仓库属于多个 workspace」时的语义：会镜像多份；issue 关联仍各自 workspace 内，不会误关。
 
-代价：
+实际实现：
+
+- 路由：`POST /api/webhooks/vcs/system/{provider}`；环境变量 `MULTICA_VCS_SYSTEM_WEBHOOK_SECRET`（为空时端点 404，UI 不显示）。
+- 查询：`ListVCSConnectionsByProviderWithRepos` 一次取得同 provider 族（`vcsFanoutProviderKinds`，forgejo/gitea 互通，因为两者 wire-identical 且连接表单无法验证实例真实类型）的连接和 workspace repos。
+- 过滤：`systemHookRepoAllowed`（原 GitLab 逻辑泛化）+ 各连接的 `RepositoryReadable`（Gitea 实现 `GET /api/v1/repos/{owner}/{repo}`）。
+- 分发：复用 `mirrorVCSPullRequest` / `mirrorVCSCIStatus`；同一仓库被多个 workspace 登记时分别镜像。
+- CI：`CIStatusEvent` 增加 `RepoOwner`/`RepoName`，Gitea status 事件解析 repository；缺失仓库标识时跳过（避免按 sha 跨仓库混状态）。
+- UI：Settings → Code 按已连接 provider 渲染可直接粘贴的 URL（无连接时回退显示 `{provider}` 模板）与 `MULTICA_VCS_SYSTEM_WEBHOOK_SECRET` 提示。
+- 信任域：secret 为全部署共享，投递仅按仓库路径匹配、不校验事件来源实例；文档已写明只应配置在受控实例上、避免同 provider 双实例共用。
+- 响应：成功 `202`；验签失败 `401`；仓库可读性查询出错 `503`（让提供方重试，镜像幂等）。
+
+代价仍然存在：
 
 - 一个全实例共享 secret 的爆炸半径变大；
-- 连接级 secret 轮换语义需要重新设计；
+- 连接级 secret 轮换语义对 fan-out 不适用；
 - system hook 的处理逻辑不能只是「加一层过滤」，而是分发模型变化。
 
 ### 6.1 CI status 能否一起 fan-out
@@ -193,8 +204,8 @@ Gitea 只配一条 system webhook 指向自建 relay；relay 按仓库匹配后�
 | 仓库数量少 | 仓库级或组织级 webhook，最干净，与现有文档一致 |
 | 每个 workspace 大致对应一个 Gitea org | 组织级 webhook，一个 workspace 一条 |
 | 仓库多、能接受无关 PR 进入 DB | Gitea system webhook（每个 workspace 一条），功能可用但有噪音 |
-| 希望减少噪音 | 实现连接级「system webhook 模式」+ 仓库白名单（复用并泛化 `gitLabSystemHookRepoAllowed`），仍需每 workspace 一条 |
-| 希望实例级只配一条 | 新增 fan-out 端点 + 部署级 secret，或部署 relay |
+| 希望减少噪音 | 实现连接级「system webhook 模式」+ 仓库白名单（复用并泛化 `systemHookRepoAllowed`），仍需每 workspace 一条 |
+| 希望实例级只配一条 | 使用已实现的 fan-out 端点 + `MULTICA_VCS_SYSTEM_WEBHOOK_SECRET`，或部署 relay |
 | 希望 PR + CI 都 fan-out | Gitea 1.23+：扩展 status 解析并按仓库路由，PR 与 CI 共用共享端点；GitLab System Hook 不投递 pipeline 事件，CI 仍用 project/group hook |
 
 ## 9. 代码索引
@@ -209,13 +220,14 @@ Gitea 只配一条 system webhook 指向自建 relay；relay 按仓库匹配后�
 | `server/internal/handler/vcs.go:160-253` | `ConnectVCS`：校验 token、生成连接级 webhook secret |
 | `server/internal/handler/vcs.go:48-67` | webhook path / URL 构造 |
 | `server/internal/handler/vcs_webhook.go:90-195` | `HandleVCSWebhook`，含 GitLab system hook 分支 |
+| `server/internal/handler/vcs_fanout.go` | `HandleVCSSystemWebhook`，实例级 webhook 分发 |
 | `server/internal/handler/vcs_webhook.go:196-199` | `vcsWebhookLookupBudget`（5 秒） |
-| `server/internal/handler/vcs_webhook.go:232-257` | `gitLabSystemHookRepoAllowed` |
+| `server/internal/handler/vcs_webhook.go:232-257` | `systemHookRepoAllowed` |
 | `server/internal/handler/vcs_webhook.go:283-390` | `mirrorVCSPullRequest`，自动关联与完成 |
 | `server/internal/handler/vcs_webhook.go:392-427` | `mirrorVCSCIStatus`，按 `(connection_id, sha)` 写入 |
 | `server/internal/integrations/vcs/forgejo.go:32-45` | Gitea/Forgejo 事件类型识别 |
 | `server/internal/integrations/vcs/forgejo.go:49-65` | `X-Gitea-Signature` 验签 |
-| `server/internal/integrations/vcs/forgejo.go:138-168` | `ParseCIStatus`（当前不解析 repository） |
+| `server/internal/integrations/vcs/forgejo.go:145-200` | `ParseCIStatus`（解析 repository 供 fan-out 路由） |
 | `server/internal/integrations/vcs/gitlab.go:30-45` | GitLab 事件识别；System Hook 只认 `merge_request` |
 | `server/internal/integrations/vcs/gitlab.go:50-56` | `X-Gitlab-Token` 逐字比对 |
 | `server/internal/integrations/vcs/gitlab.go:248-251` | `RepositoryReadable` |

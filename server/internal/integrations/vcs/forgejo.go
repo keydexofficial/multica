@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -144,6 +145,16 @@ type fjStatusPayload struct {
 	// Forgejo/Gitea send these as RFC3339 on the commit-status object.
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+	// The commit-status webhook carries the repository so an instance-wide
+	// system webhook can route the status to the workspaces that mirror it.
+	Repository struct {
+		Name     string `json:"name"`
+		FullName string `json:"full_name"`
+		Owner    struct {
+			Login    string `json:"login"`
+			UserName string `json:"username"`
+		} `json:"owner"`
+	} `json:"repository"`
 }
 
 func (p forgejoProvider) ParseCIStatus(body []byte) (CIStatusEvent, error) {
@@ -157,6 +168,18 @@ func (p forgejoProvider) ParseCIStatus(body []byte) (CIStatusEvent, error) {
 	if updatedAt == "" {
 		updatedAt = d.CreatedAt
 	}
+	owner := coalesce(d.Repository.Owner.UserName, d.Repository.Owner.Login)
+	if owner == "" {
+		if i := strings.Index(d.Repository.FullName, "/"); i > 0 {
+			owner = d.Repository.FullName[:i]
+		}
+	}
+	name := d.Repository.Name
+	if name == "" {
+		if i := strings.Index(d.Repository.FullName, "/"); i > 0 {
+			name = d.Repository.FullName[i+1:]
+		}
+	}
 	return CIStatusEvent{
 		SHA:         d.SHA,
 		Context:     d.Context,
@@ -164,6 +187,8 @@ func (p forgejoProvider) ParseCIStatus(body []byte) (CIStatusEvent, error) {
 		TargetURL:   d.TargetURL,
 		Description: d.Description,
 		UpdatedAt:   updatedAt,
+		RepoOwner:   owner,
+		RepoName:    name,
 	}, nil
 }
 
@@ -223,6 +248,46 @@ func (p forgejoProvider) ValidateToken(ctx context.Context, instanceURL, token s
 		return Account{}, errors.New("forgejo: user response missing login")
 	}
 	return Account{Login: login}, nil
+}
+
+// RepositoryReadable checks that the connection token can read the exact
+// repository named by an instance-wide system webhook. The workspace
+// repository list is an allowlist, not proof of provider access, so fan-out
+// calls this before mirroring an event into that workspace.
+func (p forgejoProvider) RepositoryReadable(ctx context.Context, instanceURL, owner, name, token string) (bool, error) {
+	if owner == "" || name == "" {
+		return false, nil
+	}
+	// Finish authorization before the provider's webhook delivery window expires.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	endpoint := NormalizeInstanceURL(instanceURL) + "/api/v1/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return false, fmt.Errorf("forgejo: build repository request: %w", err)
+	}
+	req.Header.Set("Authorization", "token "+token)
+	req.Header.Set("Accept", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("forgejo: repository request: %w", err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var repo struct {
+			FullName string `json:"full_name"`
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&repo); err != nil {
+			return false, fmt.Errorf("forgejo: decode repository: %w", err)
+		}
+		return strings.EqualFold(repo.FullName, owner+"/"+name), nil
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		return false, nil
+	default:
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return false, fmt.Errorf("forgejo: GET repository: status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
 }
 
 // ── shared helpers ──────────────────────────────────────────────────────────

@@ -447,7 +447,7 @@ func TestVCSWebhook_StaleEventDoesNotRewriteLink(t *testing.T) {
 	}
 }
 
-func TestGitLabSystemHookRepoAllowed(t *testing.T) {
+func TestSystemHookRepoAllowed(t *testing.T) {
 	repos := []byte(`[{"url":"https://gitlab.test/acme/widget.git"},{"url":"git@gitlab.test:group/sub/widget.git"},{"url":"ssh://git@gitlab.test/group/sub/other.git"},{"url":"ssh://git@gitlab.test:2222/group/sub/ported.git"}]`)
 	for _, tc := range []struct {
 		instance, owner, name string
@@ -464,11 +464,11 @@ func TestGitLabSystemHookRepoAllowed(t *testing.T) {
 		{"https://other.test", "group/sub", "ported", false},
 		{"https://gitlab.test:8443", "acme", "widget", false},
 	} {
-		if got := gitLabSystemHookRepoAllowed(repos, tc.instance, tc.owner, tc.name); got != tc.want {
+		if got := systemHookRepoAllowed(repos, tc.instance, tc.owner, tc.name); got != tc.want {
 			t.Errorf("repo %s/%s on %s: got %v, want %v", tc.owner, tc.name, tc.instance, got, tc.want)
 		}
 	}
-	if gitLabSystemHookRepoAllowed(nil, "https://gitlab.test", "acme", "widget") {
+	if systemHookRepoAllowed(nil, "https://gitlab.test", "acme", "widget") {
 		t.Error("workspace without configured repos must reject system hook")
 	}
 }

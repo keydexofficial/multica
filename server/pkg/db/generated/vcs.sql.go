@@ -343,6 +343,64 @@ func (q *Queries) ListIssueIDsForVCSPullRequest(ctx context.Context, pullRequest
 	return items, nil
 }
 
+const listVCSConnectionsByProviderWithRepos = `-- name: ListVCSConnectionsByProviderWithRepos :many
+SELECT c.id, c.workspace_id, c.provider, c.instance_url, c.account_login, c.access_token_encrypted, c.webhook_secret_encrypted, c.connected_by_id, c.created_at, c.updated_at, w.repos
+FROM vcs_connection c
+JOIN workspace w ON w.id = c.workspace_id
+WHERE c.provider = ANY($1::text[])
+ORDER BY c.created_at ASC
+`
+
+type ListVCSConnectionsByProviderWithReposRow struct {
+	ID                     pgtype.UUID        `json:"id"`
+	WorkspaceID            pgtype.UUID        `json:"workspace_id"`
+	Provider               string             `json:"provider"`
+	InstanceUrl            string             `json:"instance_url"`
+	AccountLogin           string             `json:"account_login"`
+	AccessTokenEncrypted   string             `json:"access_token_encrypted"`
+	WebhookSecretEncrypted string             `json:"webhook_secret_encrypted"`
+	ConnectedByID          pgtype.UUID        `json:"connected_by_id"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	Repos                  []byte             `json:"repos"`
+}
+
+// Fan-out targets for an instance-wide system webhook: every connection whose
+// provider is in the requested set (the URL segment's provider family) plus
+// its workspace's registered repository list, so the handler can filter a
+// single delivery without a per-connection workspace lookup.
+func (q *Queries) ListVCSConnectionsByProviderWithRepos(ctx context.Context, dollar_1 []string) ([]ListVCSConnectionsByProviderWithReposRow, error) {
+	rows, err := q.db.Query(ctx, listVCSConnectionsByProviderWithRepos, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVCSConnectionsByProviderWithReposRow{}
+	for rows.Next() {
+		var i ListVCSConnectionsByProviderWithReposRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Provider,
+			&i.InstanceUrl,
+			&i.AccountLogin,
+			&i.AccessTokenEncrypted,
+			&i.WebhookSecretEncrypted,
+			&i.ConnectedByID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Repos,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVCSConnectionsByWorkspace = `-- name: ListVCSConnectionsByWorkspace :many
 
 SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at FROM vcs_connection

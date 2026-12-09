@@ -36,6 +36,15 @@ export interface ListVCSConnectionsResponse {
   configured?: boolean;
   /** Whether the caller can connect / disconnect. Non-admins get false. */
   can_manage?: boolean;
+  /** Whether this deployment accepts one instance-wide system webhook. False
+   * when MULTICA_VCS_SYSTEM_WEBHOOK_SECRET is unset. Older backends omit it;
+   * treat as false. */
+  system_webhook_available?: boolean;
+  /** Full URL template for the system webhook, with a `{provider}` placeholder.
+   * Empty when the server has no public URL configured. */
+  system_webhook_url_template?: string;
+  /** Path-only system webhook template, used when the full URL is empty. */
+  system_webhook_path_template?: string;
 }
 
 export interface ConnectVCSRequest {

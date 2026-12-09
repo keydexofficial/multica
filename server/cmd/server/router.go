@@ -1789,6 +1789,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// the connection id in the path selects the workspace, provider, and
 	// decryption secret.
 	r.Post("/api/webhooks/vcs/{connectionId}", h.HandleVCSWebhook)
+	// Instance-wide system webhook for token-based providers: one delivery is
+	// fanned out to every workspace that registered the repository. The
+	// deployment-level secret (MULTICA_VCS_SYSTEM_WEBHOOK_SECRET) authenticates
+	// the request; the provider adapter verifies its own signature scheme.
+	r.Post("/api/webhooks/vcs/system/{provider}", h.HandleVCSSystemWebhook)
 	// Stripe webhook (no Multica auth — Stripe signs the raw body
 	// with a shared secret, the multica-cloud upstream verifies. We
 	// only forward the bytes + the Stripe-Signature header; see

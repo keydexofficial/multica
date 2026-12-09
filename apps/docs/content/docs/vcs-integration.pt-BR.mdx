@@ -43,6 +43,8 @@ Ambas são obrigatórias: a flag define se o recurso é oferecido, e a chave cri
 
 Defina `MULTICA_PUBLIC_URL` com a URL base pública do servidor para que o Multica exiba uma URL de webhook pronta para colar. Sem ela, a interface mostra apenas o caminho do webhook e você precisa adicionar sua própria origem antes.
 
+Para usar um único webhook de sistema para toda a instância em vez de um webhook por repositório, defina também `MULTICA_VCS_SYSTEM_WEBHOOK_SECRET` com um segredo compartilhado. Veja «Webhook de sistema para toda a instância» abaixo.
+
 ## Conectar um espaço de trabalho
 
 <Steps>
@@ -102,6 +104,25 @@ Settings → Webhooks:
 O GitLab também oferece suporte a um **System Hook** em toda a instância na área de administração. Use a mesma URL e o mesmo token secreto e ative **Merge request events**. O Multica aceita seus eventos de MR apenas para repositórios listados em **Configurações → Código → Repositórios** deste espaço de trabalho, na instância GitLab conectada e legíveis pelo token de acesso conectado; eventos de sistema não relacionados ou não autorizados são ignorados. As entradas de repositório podem usar URLs de clone HTTPS ou SSH. Isso evita criar um hook em cada projeto, mas o administrador do GitLab precisa configurar o system hook. System Hooks entregam apenas eventos de MR, não eventos de Pipeline; mantenha webhooks de Pipeline em nível de repositório ou grupo se precisar do status de CI. Hooks de projeto/grupo e um System Hook podem coexistir. Uma entrega de webhook que retorna `202` significa que foi recebida, não que uma tarefa foi vinculada ou movida. MRs mesclados existentes não são reproduzidos retroativamente quando você conecta o hook.
 
 O Multica autentica cada entrega usando o segredo armazenado, portanto um webhook sem o segredo correspondente é rejeitado.
+
+## Webhook de sistema para toda a instância
+
+Implantações auto-hospedadas podem usar um único webhook para toda uma instância Gitea/Forgejo (ou um System Hook do GitLab) em vez de registrar um webhook em cada repositório. Cada entrega é distribuída para os espaços de trabalho que registraram o repositório do evento.
+
+1. Defina um segredo de implantação:
+
+   ```sh
+   MULTICA_VCS_SYSTEM_WEBHOOK_SECRET=<string aleatória>
+   ```
+
+2. Na administração do provedor, crie um webhook de sistema apontando para `https://<api-host>/api/webhooks/vcs/system/gitea` e informe o mesmo valor como segredo. O segmento escolhe a família do provedor: `gitea` ou `forgejo` atendem conexões Gitea e Forgejo indistintamente; use `gitlab` para GitLab.
+3. Escolha os eventos:
+   - **Gitea / Forgejo**: habilite **Pull Request** e **Commit Status**. Eventos de Commit Status exigem Gitea 1.23 ou mais recente.
+   - **GitLab**: um System Hook envia o segredo em `X-Gitlab-Token` e entrega apenas eventos de merge request, não pipelines.
+
+Um espaço de trabalho só recebe o evento quando lista o repositório em **Configurações → Código → Repositórios** e o token da conexão consegue lê-lo. Os demais espaços de trabalho não recebem nada. Uma resposta `202` significa que a entrega foi aceita, não que um repositório foi encontrado. Quando o mesmo repositório é registrado em vários espaços de trabalho, cada um espelha sua própria cópia.
+
+O segredo é compartilhado por toda a implantação e as entregas são correspondidas apenas pelo caminho do repositório. Registre o endpoint apenas em instâncias que você controla e evite apontar duas instâncias diferentes do mesmo provedor para ele.
 
 ## O que é espelhado
 

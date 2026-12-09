@@ -130,6 +130,8 @@ import type {
   WorkspaceMcpServer,
   AccountDeletionBlocker,
   AccountDeletionPreflight,
+  ConnectVCSResponse,
+  ListVCSConnectionsResponse,
 } from "../types";
 import type { CreateFeedbackResponse } from "../feedback/types";
 
@@ -409,6 +411,55 @@ export const GitHubConnectResponseSchema = z.object({
 
 export const EMPTY_GITHUB_CONNECT_RESPONSE: GitHubConnectResponse = {
   configured: false,
+};
+
+export const VCSConnectionSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string(),
+  provider: z.enum(["forgejo", "gitea", "gitlab"]).catch("forgejo"),
+  instance_url: z.string(),
+  account_login: z.string(),
+  webhook_url: z.string().default(""),
+  webhook_path: z.string().default(""),
+  created_at: z.string().default(""),
+}).loose();
+
+export const ListVCSConnectionsResponseSchema = z.object({
+  connections: z.array(VCSConnectionSchema).default([]),
+  // Older backends omit `available`; treat it as true (visibility is also
+  // gated by vcs_integration_available on /api/config).
+  available: z.boolean().optional().default(true),
+  configured: z.boolean().optional().default(false),
+  can_manage: z.boolean().optional().default(false),
+  system_webhook_available: z.boolean().optional().default(false),
+  system_webhook_url_template: z.string().optional().default(""),
+  system_webhook_path_template: z.string().optional().default(""),
+}).loose();
+
+export const EMPTY_LIST_VCS_CONNECTIONS_RESPONSE: ListVCSConnectionsResponse = {
+  connections: [],
+  available: true,
+  configured: false,
+  can_manage: false,
+  system_webhook_available: false,
+  system_webhook_url_template: "",
+  system_webhook_path_template: "",
+};
+
+export const ConnectVCSResponseSchema = VCSConnectionSchema.extend({
+  webhook_secret: z.string().default(""),
+}).loose();
+
+export const EMPTY_CONNECT_VCS_RESPONSE: ConnectVCSResponse = {
+  id: "",
+  workspace_id: "",
+  provider: "forgejo",
+  instance_url: "",
+  account_login: "",
+  webhook_url: "",
+  webhook_path: "",
+  created_at: "",
+  webhook_secret: "",
 };
 
 export const GitHubRepositorySchema = z.object({

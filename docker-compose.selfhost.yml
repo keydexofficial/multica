@@ -219,6 +219,10 @@ services:
       MULTICA_VCS_INTEGRATION_ENABLED: ${MULTICA_VCS_INTEGRATION_ENABLED:-true}
       # VCS integration at-rest encryption key for token-based providers
       MULTICA_VCS_SECRET_KEY: ${MULTICA_VCS_SECRET_KEY:-}
+      # Optional deployment secret for one instance-wide system webhook
+      # (Gitea/Forgejo system webhook or GitLab System Hook) that fans out to
+      # every workspace that registered the repository.
+      MULTICA_VCS_SYSTEM_WEBHOOK_SECRET: ${MULTICA_VCS_SYSTEM_WEBHOOK_SECRET:-}
       # Community theme store (Settings → Appearance → Manage). Always on; the
       # registry URL points it at another registry's index.json.
       MULTICA_THEME_REGISTRY_URL: ${MULTICA_THEME_REGISTRY_URL:-}

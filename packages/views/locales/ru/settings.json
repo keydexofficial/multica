@@ -1310,6 +1310,10 @@
     "hosts_hint": "GitLab, Gitea или Forgejo.",
     "connect_another": "Подключить ещё один",
     "connection_actions": "Действия для {{url}}",
+    "system_webhook_title": "Системный вебхук",
+    "system_webhook_description": "Один вебхук на весь инстанс. Зеркалируются только репозитории из списка «Репозитории», и токен каждого подключения должен иметь к ним доступ.",
+    "system_webhook_provider_hint": "Замените {provider} на gitea, forgejo или gitlab.",
+    "system_webhook_setup_hint": "Используйте MULTICA_VCS_SYSTEM_WEBHOOK_SECRET как секрет; в Gitea включите события Pull Request и Commit Status.",
     "webhook_done": "Я сохранил его"
   },
   "lark": {

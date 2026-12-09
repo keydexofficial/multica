@@ -100,6 +100,14 @@ type CIStatusEvent struct {
 	State       string // passed | failed | pending
 	TargetURL   string
 	Description string
+	// RepoOwner and RepoName identify the repository the status belongs to.
+	// They are only used by the instance-wide fan-out webhook to route a
+	// delivery to the workspaces that registered the repository; providers or
+	// payloads that omit them leave both empty, and fan-out then skips the
+	// event rather than matching by sha across repositories. The per-connection
+	// webhook ignores them.
+	RepoOwner string
+	RepoName  string
 	// UpdatedAt is the provider's own event timestamp (RFC3339 or empty). It
 	// feeds the commit-status monotonic guard so an out-of-order redelivery
 	// can't regress a status; empty means "unknown", and the handler falls back

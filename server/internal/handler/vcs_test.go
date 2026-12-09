@@ -32,11 +32,15 @@ func TestListVCSConnectionsHonorsDeploymentSwitch(t *testing.T) {
 	connID := seedVCSConnection(t, ctx, box, "forgejo", "https://forgejo-list.test")
 	t.Cleanup(func() { cleanupVCS(context.Background(), "") })
 
-	fetch := func() struct {
-		Connections []VCSConnectionResponse `json:"connections"`
-		Available   bool                    `json:"available"`
-		Configured  bool                    `json:"configured"`
-	} {
+	type listResponse struct {
+		Connections               []VCSConnectionResponse `json:"connections"`
+		Available                 bool                    `json:"available"`
+		Configured                bool                    `json:"configured"`
+		SystemWebhookAvailable    bool                    `json:"system_webhook_available"`
+		SystemWebhookURLTemplate  string                  `json:"system_webhook_url_template"`
+		SystemWebhookPathTemplate string                  `json:"system_webhook_path_template"`
+	}
+	fetch := func() listResponse {
 		t.Helper()
 		req := vcsHandlerRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/vcs/connections", nil, "")
 		w := httptest.NewRecorder()
@@ -44,11 +48,7 @@ func TestListVCSConnectionsHonorsDeploymentSwitch(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("ListVCSConnections: expected 200, got %d: %s", w.Code, w.Body.String())
 		}
-		var resp struct {
-			Connections []VCSConnectionResponse `json:"connections"`
-			Available   bool                    `json:"available"`
-			Configured  bool                    `json:"configured"`
-		}
+		var resp listResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode ListVCSConnections: %v", err)
 		}
@@ -60,6 +60,9 @@ func TestListVCSConnectionsHonorsDeploymentSwitch(t *testing.T) {
 	if disabled.Available || disabled.Configured || len(disabled.Connections) != 0 {
 		t.Fatalf("disabled response must hide stored connections and availability, got %+v", disabled)
 	}
+	if disabled.SystemWebhookAvailable || disabled.SystemWebhookURLTemplate != "" || disabled.SystemWebhookPathTemplate != "" {
+		t.Fatalf("disabled response must not expose the system webhook, got %+v", disabled)
+	}
 
 	testHandler.cfg.VCSIntegrationEnabled = true
 	enabled := fetch()
@@ -68,6 +71,24 @@ func TestListVCSConnectionsHonorsDeploymentSwitch(t *testing.T) {
 	}
 	if len(enabled.Connections) != 1 || enabled.Connections[0].ID != connID {
 		t.Fatalf("enabled response must include seeded connection %s, got %+v", connID, enabled.Connections)
+	}
+	if enabled.SystemWebhookAvailable || enabled.SystemWebhookPathTemplate != "" {
+		t.Fatalf("system webhook must stay hidden without a deployment secret, got %+v", enabled)
+	}
+
+	t.Setenv("MULTICA_VCS_SYSTEM_WEBHOOK_SECRET", "system-webhook-secret")
+	previousPublicURL := testHandler.cfg.PublicURL
+	testHandler.cfg.PublicURL = "https://api.test"
+	t.Cleanup(func() { testHandler.cfg.PublicURL = previousPublicURL })
+	fanout := fetch()
+	if !fanout.SystemWebhookAvailable {
+		t.Fatalf("system webhook must be available when the secret is set, got %+v", fanout)
+	}
+	if fanout.SystemWebhookPathTemplate != vcsSystemWebhookPathTemplate {
+		t.Fatalf("system webhook path = %q, want %q", fanout.SystemWebhookPathTemplate, vcsSystemWebhookPathTemplate)
+	}
+	if want := "https://api.test" + vcsSystemWebhookPathTemplate; fanout.SystemWebhookURLTemplate != want {
+		t.Fatalf("system webhook URL = %q, want %q", fanout.SystemWebhookURLTemplate, want)
 	}
 }
 

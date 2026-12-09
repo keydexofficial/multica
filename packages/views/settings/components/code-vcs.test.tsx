@@ -16,6 +16,9 @@ const listing = vi.hoisted(() => ({
     }[],
     configured: true,
     can_manage: true,
+    system_webhook_available: false,
+    system_webhook_url_template: "",
+    system_webhook_path_template: "",
   },
 }));
 
@@ -45,7 +48,14 @@ const CONNECTION = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listing.current = { connections: [], configured: true, can_manage: true };
+  listing.current = {
+    connections: [],
+    configured: true,
+    can_manage: true,
+    system_webhook_available: false,
+    system_webhook_url_template: "",
+    system_webhook_path_template: "",
+  };
 });
 
 describe("VCSConnectionRows", () => {
@@ -101,6 +111,60 @@ describe("VCSConnectionRows", () => {
 
     expect(screen.getByText("MULTICA_VCS_SECRET_KEY")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+  });
+
+  it("shows a ready-to-paste system webhook per connected provider", () => {
+    listing.current = {
+      connections: [CONNECTION],
+      configured: true,
+      can_manage: true,
+      system_webhook_available: true,
+      system_webhook_url_template:
+        "https://api.acme.dev/api/webhooks/vcs/system/{provider}",
+      system_webhook_path_template: "/api/webhooks/vcs/system/{provider}",
+    };
+    renderWithI18n(<VCSConnectionRows />);
+
+    expect(screen.getByText("System webhook")).toBeInTheDocument();
+    expect(
+      screen.getByDisplayValue("https://api.acme.dev/api/webhooks/vcs/system/gitea"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByDisplayValue("https://api.acme.dev/api/webhooks/vcs/system/{provider}"),
+    ).toBeNull();
+  });
+
+  it("falls back to the {provider} template before anything is connected", () => {
+    listing.current = {
+      connections: [],
+      configured: true,
+      can_manage: true,
+      system_webhook_available: true,
+      system_webhook_url_template:
+        "https://api.acme.dev/api/webhooks/vcs/system/{provider}",
+      system_webhook_path_template: "/api/webhooks/vcs/system/{provider}",
+    };
+    renderWithI18n(<VCSConnectionRows />);
+
+    expect(
+      screen.getByDisplayValue("https://api.acme.dev/api/webhooks/vcs/system/{provider}"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Replace \{provider\}/)).toBeInTheDocument();
+  });
+
+  it("hides the system webhook from members who cannot manage connections", () => {
+    listing.current = {
+      connections: [CONNECTION],
+      configured: true,
+      can_manage: false,
+      system_webhook_available: true,
+      system_webhook_url_template:
+        "https://api.acme.dev/api/webhooks/vcs/system/{provider}",
+      system_webhook_path_template: "/api/webhooks/vcs/system/{provider}",
+    };
+    renderWithI18n(<VCSConnectionRows />);
+
+    expect(screen.queryByText("System webhook")).toBeNull();
   });
 
   it("asks members to contact an admin when nothing is connected", () => {

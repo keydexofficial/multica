@@ -122,10 +122,13 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 	// can exist there anyway (connect is rejected), so skip the query.
 	if !h.isVCSAvailable() {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"connections": []VCSConnectionResponse{},
-			"available":   false,
-			"configured":  false,
-			"can_manage":  false,
+			"connections":                  []VCSConnectionResponse{},
+			"available":                    false,
+			"configured":                   false,
+			"can_manage":                   false,
+			"system_webhook_available":     false,
+			"system_webhook_url_template":  "",
+			"system_webhook_path_template": "",
 		})
 		return
 	}
@@ -139,11 +142,20 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		out = append(out, h.vcsConnectionToResponse(row))
 	}
+	systemWebhookAvailable := h.isVCSFanoutConfigured()
+	systemWebhookURL, systemWebhookPath := "", ""
+	if systemWebhookAvailable {
+		systemWebhookURL = h.vcsSystemWebhookURLTemplate()
+		systemWebhookPath = vcsSystemWebhookPathTemplate
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"connections": out,
-		"available":   true,
-		"configured":  h.isVCSConfigured(),
-		"can_manage":  canManage,
+		"connections":                  out,
+		"available":                    true,
+		"configured":                   h.isVCSConfigured(),
+		"can_manage":                   canManage,
+		"system_webhook_available":     systemWebhookAvailable,
+		"system_webhook_url_template":  systemWebhookURL,
+		"system_webhook_path_template": systemWebhookPath,
 	})
 }
 

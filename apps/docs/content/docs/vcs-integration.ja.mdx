@@ -43,6 +43,8 @@ MULTICA_VCS_SECRET_KEY=<base64 32 バイト鍵>
 
 `MULTICA_PUBLIC_URL` にサーバーの公開ベース URL を設定すると、Multica がそのまま貼り付けられる Webhook URL を表示できます。設定しない場合、画面には Webhook のパスだけが表示されるため、origin を自分で補います。
 
+リポジトリごとに Webhook を登録する代わりにインスタンス全体の system webhook を 1 つ使うには、`MULTICA_VCS_SYSTEM_WEBHOOK_SECRET` も共有 secret として設定します。後述の「インスタンス全体の system webhook」を参照してください。
+
 ## ワークスペースを接続
 
 <Steps>
@@ -102,6 +104,25 @@ Webhook secret は一度しか表示されません。ページを離れる前�
 GitLab 管理者はインスタンス全体の [System Hook](https://docs.gitlab.com/administration/system_hooks/) も設定できます。同じ URL とシークレットを使い、**Merge request events** を有効にします。Multica が処理するのは、このワークスペースの**設定 → コード → リポジトリ**に登録され、接続先の GitLab インスタンスに属し、接続用トークンで読み取れるリポジトリの MR イベントだけです。それ以外のシステムイベントは無視されます。リポジトリには HTTPS または SSH のクローン URL を使えます。プロジェクトごとのフック登録は不要になりますが、GitLab 管理者による設定が必要です。System Hook は Pipeline イベントを送らないため、CI 状態が必要ならプロジェクトまたはグループの Pipeline Webhook を残してください。両方を併用できます。応答 `202` は受信の確認であり、タスクの関連付けや状態変更を保証しません。接続前にマージされた MR がさかのぼって処理されることもありません。
 
 Multica は保存済みの secret で各 delivery を検証するため、一致する secret がない Webhook は拒否されます。
+
+## インスタンス全体の system webhook
+
+セルフホストでは、リポジトリごとに Webhook を登録せず、Gitea/Forgejo インスタンス全体（または GitLab System Hook）に対して Webhook を 1 つだけ使用できます。各配信はイベントのリポジトリを登録した workspace にファンアウトされます。
+
+1. デプロイ secret を設定します:
+
+   ```sh
+   MULTICA_VCS_SYSTEM_WEBHOOK_SECRET=<ランダムな文字列>
+   ```
+
+2. プロバイダーの管理画面で system webhook を 1 つ作成し、`https://<api-host>/api/webhooks/vcs/system/gitea` を指定して、secret に同じ値を入力します。セグメントはプロバイダーの系統を選びます: `gitea` と `forgejo` はどちらのラベルで登録された Gitea/Forgejo 接続にも対応し、GitLab には `gitlab` を使います。
+3. イベントを選択します:
+   - **Gitea / Forgejo**: **Pull Request** と **Commit Status** を選びます。Commit Status イベントには Gitea 1.23 以降が必要です。
+   - **GitLab**: System Hook は secret を `X-Gitlab-Token` で送信し、merge request イベントのみを配信して pipeline は配信しません。
+
+workspace が **設定 → コード → リポジトリ** にそのリポジトリを登録し、接続トークンがそれを読み取れる場合にのみ、イベントはその workspace に配信されます。それ以外の workspace には何も届きません。`202` 応答は配信を受け付けたことだけを意味し、リポジトリが一致したことは意味しません。同じリポジトリを複数の workspace に登録した場合、それぞれが個別にミラーします。
+
+この secret はデプロイ全体で共有され、配信はリポジトリのパスだけ照合されます。管理できるインスタンスにのみこのエンドポイントを登録し、同じプロバイダーの異なる 2 つのインスタンスを同時に接続しないでください。
 
 ## ミラーされる内容
 
