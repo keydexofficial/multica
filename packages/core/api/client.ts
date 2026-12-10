@@ -137,6 +137,7 @@ import type {
   TimelineEntry,
   TaskMessagePayload,
   TaskContextReceiptResponse,
+  TaskUsage,
   TaskTranscriptPurge,
   RuntimeRateLimitsResponse,
   Attachment,
@@ -459,6 +460,7 @@ import {
   SubscribersListSchema,
   TaskMessageListSchema,
   TaskContextReceiptResponseSchema,
+  TaskUsageResponseSchema,
   TaskTranscriptPurgeSchema,
   EMPTY_TASK_TRANSCRIPT_PURGE,
   TimelineEntriesSchema,
@@ -3718,6 +3720,16 @@ export class ApiClient {
       { receipt: null },
       { endpoint: "GET /api/tasks/:id/context-receipt" },
     );
+  }
+
+  async getTaskUsage(taskId: string): Promise<TaskUsage[]> {
+    const raw = await this.fetch<unknown>(`/api/tasks/${taskId}/usage`);
+    return parseWithFallback<{ usage: TaskUsage[] }>(
+      raw,
+      TaskUsageResponseSchema,
+      { usage: [] },
+      { endpoint: "GET /api/tasks/:id/usage" },
+    ).usage;
   }
 
   async listTasksByIssue(issueId: string, includeDescendants = false, options?: { view: "timeline" }): Promise<AgentTask[]> {
