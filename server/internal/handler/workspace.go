@@ -23,6 +23,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -212,6 +213,8 @@ func (h *Handler) ListWorkspaces(w http.ResponseWriter, r *http.Request) {
 	boundWorkspaceID := ""
 	if r.Header.Get("X-Actor-Source") == "task_token" {
 		boundWorkspaceID = r.Header.Get("X-Workspace-ID")
+	} else if pat, ok := middleware.PersonalAccessTokenFromContext(r.Context()); ok && pat.WorkspaceID != "" {
+		boundWorkspaceID = pat.WorkspaceID
 	}
 
 	resp := make([]WorkspaceResponse, 0, len(workspaces))
@@ -1739,6 +1742,7 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	// Keep the relationship graph in the application layer. Each step is a
 	// set-based delete scoped by workspace_id; the legacy cascades remain only
 	// as an expand-phase safety net until a later schema contract.
+	var deletedPATHashes []string
 	deleteSteps := []struct {
 		name string
 		run  func() error
@@ -1937,6 +1941,17 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 			run:  func() error { return qtx.DeleteWorkspaceAdministration(ctx, wsID) },
 		},
 		{
+			name: "delete workspace-bound personal access tokens",
+			run: func() error {
+				hashes, err := qtx.DeleteWorkspacePersonalAccessTokens(ctx, wsID)
+				if err != nil {
+					return err
+				}
+				deletedPATHashes = hashes
+				return nil
+			},
+		},
+		{
 			// Never waits on the usage rollup, which holds its rows for a whole
 			// tick; see DeleteUnlockedWorkspaceUsageRollups. Last among the
 			// deletes so a tick recomputing this workspace waits on these row
@@ -1969,6 +1984,9 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 
 	if err := tx.Commit(ctx); err != nil {
 		return timings, workspaceDeleteStepError{step: "commit", err: err}
+	}
+	for _, hash := range deletedPATHashes {
+		h.PATCache.Invalidate(ctx, hash)
 	}
 	timings.Teardown = time.Since(teardownStart)
 	for _, runtimeID := range runtimeIDs {
